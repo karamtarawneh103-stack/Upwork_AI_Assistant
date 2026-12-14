@@ -27,7 +27,7 @@ class GeminiAdapterTests(unittest.TestCase):
 
     def test_quota_error_does_not_fallback(self):
         response = Mock(status_code=429)
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key", "GEMINI_MODEL": "approved-model"}):
             with patch("backend.ai_service.httpx.post", return_value=response) as post:
                 with self.assertRaises(HTTPException) as raised:
                     generate_text(system_instruction="system", user_input="input")
@@ -43,7 +43,7 @@ class GeminiAdapterTests(unittest.TestCase):
                 {"type": "text", "text": "Second"},
             ]}]
         }
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key", "GEMINI_MODEL": "approved-model"}):
             with patch("backend.ai_service.httpx.post", return_value=response):
                 result = generate_text(system_instruction="system", user_input="input")
         self.assertEqual(result, "First\nSecond")
