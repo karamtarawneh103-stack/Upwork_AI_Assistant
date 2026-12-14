@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Any
 
 import jwt
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
@@ -106,45 +106,33 @@ def current_user(claims: dict[str, Any] = Depends(get_current_user)) -> dict[str
 
 @app.get("/api/v1/opportunities")
 def list_opportunities(
-    q: str | None = None,
-    payment_type: str | None = None,
-    experience_level: str | None = None,
-    min_budget: float | None = None,
-    max_budget: float | None = None,
-    skills: str | None = None,
-    posted_within_days: int | None = None,
-    project_duration: str | None = None,
-    hours_per_week: str | None = None,
-    client_country: str | None = None,
+    q: str | None = Query(default=None, max_length=200),
+    payment_type: str | None = Query(default=None, pattern="^(hourly|fixed)$"),
+    experience_level: str | None = Query(default=None, pattern="^(entry|intermediate|expert)$"),
+    min_budget: float | None = Query(default=None, ge=0),
+    max_budget: float | None = Query(default=None, ge=0),
+    skills: str | None = Query(default=None, max_length=500),
+    posted_within_days: int | None = Query(default=None, ge=1, le=365),
+    project_duration: str | None = Query(default=None, pattern="^(less_than_month|one_to_three_months|three_to_six_months|more_than_six_months)$"),
+    hours_per_week: str | None = Query(default=None, pattern="^(less_than_30|30_plus|not_sure)$"),
+    client_country: str | None = Query(default=None, max_length=100),
     client_payment_verified: bool | None = None,
-    min_client_hire_rate: float | None = None,
-    min_client_spend: float | None = None,
-    max_proposals: int | None = None,
+    min_client_hire_rate: float | None = Query(default=None, ge=0, le=100),
+    min_client_spend: float | None = Query(default=None, ge=0),
+    max_proposals: int | None = Query(default=None, ge=0),
     contract_to_hire: bool | None = None,
-    sort_by: str = "newest",
-    page: int = 1,
-    page_size: int = 25,
+    sort_by: str = Query(default="newest", pattern="^(newest|budget_high|budget_low|client_spend|best_match)$"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
 ) -> dict:
-    """Validate supported search parameters; no live source is connected yet."""
-    from fastapi import Query
+    """Validate and accept a comprehensive search request.
 
-    # Keep the established search contract and reject malformed ranges/values.
-    if min_budget is not None and min_budget < 0 or max_budget is not None and max_budget < 0:
-        raise HTTPException(status_code=422, detail="budget values must be non-negative")
+    The actual Upwork source/provider is not connected to this web service yet.
+    Returning a clear 503 is intentional: no sample, mock, or seeded jobs are
+    ever returned as a substitute for live source data.
+    """
     if min_budget is not None and max_budget is not None and min_budget > max_budget:
         raise HTTPException(status_code=422, detail="min_budget cannot exceed max_budget")
-    if payment_type not in (None, "hourly", "fixed"):
-        raise HTTPException(status_code=422, detail="invalid payment_type")
-    if experience_level not in (None, "entry", "intermediate", "expert"):
-        raise HTTPException(status_code=422, detail="invalid experience_level")
-    if sort_by not in ("newest", "budget_high", "budget_low", "client_spend", "best_match"):
-        raise HTTPException(status_code=422, detail="invalid sort_by")
-    if posted_within_days is not None and not 1 <= posted_within_days <= 365:
-        raise HTTPException(status_code=422, detail="invalid posted_within_days")
-    if min_client_hire_rate is not None and not 0 <= min_client_hire_rate <= 100:
-        raise HTTPException(status_code=422, detail="invalid min_client_hire_rate")
-    if max_proposals is not None and max_proposals < 0 or page < 1 or not 1 <= page_size <= 100:
-        raise HTTPException(status_code=422, detail="invalid pagination or proposal limit")
     return _source_unavailable()
 
 
