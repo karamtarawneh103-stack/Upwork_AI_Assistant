@@ -160,7 +160,12 @@ class CodexMCPAdapter:
                                         "Codex CLI returned a non-zero exit status.")[-3000:],
                                      elapsed_seconds=elapsed)
             if not final:
-                return AdapterResult(False, error="Codex CLI returned no final response.", elapsed_seconds=elapsed)
+                diagnostics = self._jsonl_diagnostics(stdout)
+                stderr_summary = self._safe_diagnostic(stderr)
+                detail = "Codex CLI returned no final response. " + diagnostics
+                if stderr_summary:
+                    detail += " stderr: " + stderr_summary
+                return AdapterResult(False, error=detail[:3000], elapsed_seconds=elapsed)
             return AdapterResult(True, text=final, elapsed_seconds=elapsed)
         except OSError as exc:
             if proc and proc.poll() is None:
@@ -211,23 +216,74 @@ class CodexMCPAdapter:
 
     @staticmethod
     def _last_assistant_text(jsonl: str) -> str:
+        """Extract assistant text across Codex JSONL event variants."""
         texts: list[str] = []
         for line in jsonl.splitlines():
             try:
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if event.get("type") in {"item.completed", "response_item"}:
-                item = event.get("item", {})
+            if not isinstance(event, dict):
+                continue
+            event_type = event.get("type")
+            item = event.get("item")
+            if event_type in {"item.completed", "item.updated", "response_item"} and isinstance(item, dict):
                 if item.get("type") in {"agent_message", "message"}:
+                    direct_text = item.get("text")
+                    if isinstance(direct_text, str) and direct_text:
+                        texts.append(direct_text)
                     content = item.get("content", [])
                     if isinstance(content, str):
                         texts.append(content)
-                    else:
+                    elif isinstance(content, list):
                         texts.extend(part.get("text", "") for part in content
                                      if isinstance(part, dict) and part.get("type") in {"output_text", "text"})
-            elif event.get("type") == "turn.completed":
+            if event_type in {"turn.completed", "response.completed"}:
                 response = event.get("response", {})
-                if response.get("output_text"):
-                    texts.append(response["output_text"])
-        return "\n".join(text for text in texts if text).strip()
+                if isinstance(response, dict):
+                    output_text = response.get("output_text")
+                    if isinstance(output_text, str) and output_text:
+                        texts.append(output_text)
+                output_text = event.get("output_text")
+                if isinstance(output_text, str) and output_text:
+                    texts.append(output_text)
+            if event_type in {"agent_message", "assistant_message"}:
+                message = event.get("message") or event.get("text")
+                if isinstance(message, str) and message:
+                    texts.append(message)
+        return "\\n".join(text for text in texts if text).strip()
+
+    @staticmethod
+    def _jsonl_diagnostics(jsonl: str) -> str:
+        """Return structural diagnostics only; never include prompts or tool payloads."""
+        event_types: dict[str, int] = {}
+        item_types: dict[str, int] = {}
+        parsed = 0
+        invalid = 0
+        for line in jsonl.splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                invalid += 1
+                continue
+            if not isinstance(event, dict):
+                continue
+            parsed += 1
+            kind = str(event.get("type", "unknown"))[:60]
+            event_types[kind] = event_types.get(kind, 0) + 1
+            item = event.get("item")
+            if isinstance(item, dict):
+                item_kind = str(item.get("type", "unknown"))[:60]
+                item_types[item_kind] = item_types.get(item_kind, 0) + 1
+        return (f"JSONL diagnostics: parsed_events={parsed}, invalid_lines={invalid}, "
+                f"event_types={event_types}, item_types={item_types}.")
+
+    @staticmethod
+    def _safe_diagnostic(stderr: str) -> str:
+        """Keep stderr useful without exposing URLs, query parameters, or credential-like values."""
+        import re
+        value = (stderr or "").strip()
+        value = re.sub(r"https?://[^\\s]+", "[URL redacted]", value)
+        value = re.sub(r"(?i)(access[_ -]?token|refresh[_ -]?token|authorization|code|state|verifier)(\\s*[:=]\\s*)[^\\s,;]+",
+                       r"\\1\\2[REDACTED]", value)
+        return value[-800:]
