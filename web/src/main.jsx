@@ -11,8 +11,11 @@ const initialFilters = {
   contract_to_hire: "", sort_by: "newest"
 };
 const SAVED_SEARCHES_KEY = "upwork-ai-assistant.saved-searches.v1";
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+// Public browser credentials for this dedicated Upwork Supabase project.
+// Deployment environment variables can override these defaults.
+// Never place a service_role/secret key in this file or in browser code.
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || "https://vwuzyxwmgrfwrdrwmirn.supabase.co";
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_lhGPUo9uBXmp3X1aak8mqg_MsGhjMkz";
 const supabase = supabaseUrl && supabaseAnonKey
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null;
