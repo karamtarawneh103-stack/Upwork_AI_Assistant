@@ -470,6 +470,26 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["detail"]["code"], "professional_profile_incomplete")
 
+    def test_ai_opportunity_analysis_uses_authenticated_profile_facts(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        profile_facts = "المهارات: تحليل البيانات وPython"
+        with patch("backend.app.verify_access_token", return_value=claims):
+            with patch("backend.app._verified_profile_facts", return_value=profile_facts):
+                with patch("backend.app.generate_text", return_value="تحليل الوظيفة") as generate:
+                    response = self.client.post(
+                        "/api/v1/ai/analyze-opportunity",
+                        headers={"Authorization": "Bearer user-token"},
+                        json={
+                            "title": "Data analyst",
+                            "description": "Analyze datasets",
+                            "user_supplied_profile_facts": "untrusted browser facts",
+                        },
+                    )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["analysis_ar"], "تحليل الوظيفة")
+        self.assertIn(profile_facts, generate.call_args.kwargs["user_input"])
+        self.assertNotIn("untrusted browser facts", generate.call_args.kwargs["user_input"])
+
     def test_ai_analysis_requires_authentication(self):
         response = self.client.post(
             "/api/v1/ai/analyze-opportunity",
