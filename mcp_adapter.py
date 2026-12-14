@@ -120,8 +120,11 @@ class CodexMCPAdapter:
             time.sleep(min(0.1, delay))
             delay = self.min_interval - (time.monotonic() - self._last_call)
         args_json = json.dumps(arguments or {}, ensure_ascii=False)
-        account_note = ("First use list_accounts to select the Freelancer account, then use its org_uid "
-                        "only as a tool argument. Never include account identifiers in the response. "
+        account_note = ("First call list_accounts. Continue only when exactly one eligible Freelancer account is returned. "
+                        "If there are zero accounts, report that no eligible account is connected. If there is more than one, "
+                        "do not choose one: stop and report that the user must select an account. For the single eligible "
+                        "account, pass both its org_uid and role with every subsequent tool call. Never guess either value "
+                        "or include account identifiers in user-facing result text. "
                         if tool in {"find_jobs", "get_messages", "list_contracts", "list_milestones",
                                     "list_freelancer_proposals", "list_offers", "get_profile",
                                     "get_freelancer_financials", "get_freelancer_dashboard"} else "")
