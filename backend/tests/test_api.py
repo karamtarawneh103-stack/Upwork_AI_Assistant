@@ -226,5 +226,54 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertIn("last_seen_at", request.call_args.kwargs["json"])
 
 
+    def test_local_opportunity_import_is_user_scoped_and_never_live(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked = Mock(status_code=201, content=b'[{"id":"local-1","source_type":"user_local","title":"My brief"}]')
+        mocked.json.return_value = [{"id": "local-1", "source_type": "user_local", "title": "My brief"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", return_value=mocked) as request:
+            response = self.client.post(
+                "/api/v1/my-opportunities/import",
+                headers={"Authorization": "Bearer user-token"},
+                json={"records": [{
+                    "title": " My brief ",
+                    "description": "Manually supplied text",
+                    "original_payload": {"entered_by_user": True},
+                    "user_id": "attacker-user",
+                    "source_type": "upwork_live",
+                }]},
+            )
+        self.assertEqual(response.status_code, 201)
+        row = request.call_args.kwargs["json"][0]
+        self.assertEqual(row["user_id"], "verified-user")
+        self.assertEqual(row["source_type"], "user_local")
+        self.assertEqual(row["title"], "My brief")
+        self.assertNotIn("external_id", row)
+
+    def test_local_opportunity_import_requires_at_least_one_record(self):
+        response = self.client.post(
+            "/api/v1/my-opportunities/import",
+            headers={"Authorization": "Bearer user-token"},
+            json={"records": []},
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_user_opportunities_query_is_limited_to_local_user_records(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked = Mock(status_code=200, content=b"[]")
+        mocked.json.return_value = []
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", return_value=mocked) as request:
+            response = self.client.get(
+                "/api/v1/my-opportunities?page=2&page_size=20",
+                headers={"Authorization": "Bearer user-token"},
+            )
+        self.assertEqual(response.status_code, 200)
+        params = request.call_args.kwargs["params"]
+        self.assertEqual(params["user_id"], "eq.verified-user")
+        self.assertEqual(params["source_type"], "eq.user_local")
+        self.assertEqual(params["offset"], "20")
+
+
 if __name__ == "__main__":
     unittest.main()
