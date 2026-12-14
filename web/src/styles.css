@@ -76,3 +76,10 @@
   .sidebar nav button{width:auto;flex:0 0 auto;white-space:nowrap;padding:10px 12px;font-size:11px}
   .main-content{padding:20px 14px}
 }
+
+/* Keep the live MCP feed immediately reachable; advanced filters live on their own page. */
+.main-content[data-page="opportunities"]>#opportunities,
+.main-content[data-page="opportunities"]>.filters-card,
+.main-content[data-page="opportunities"]>.saved-searches,
+.main-content[data-page="opportunities"]>.status-card:not(.global-status){display:none!important}
+.main-content[data-page="filters"]>:not(.topbar):not(.account-card):not(#opportunities):not(.filters-card):not(.saved-searches):not(.status-card):not(.global-status):not(footer){display:none!important}
