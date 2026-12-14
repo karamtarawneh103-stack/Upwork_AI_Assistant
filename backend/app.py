@@ -30,7 +30,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -215,6 +215,125 @@ def remove_saved_search(
         token,
         params={"id": f"eq.{search_id}", "user_id": f"eq.{claims['sub']}"},
         prefer="return=minimal",
+    )
+
+
+
+class AgentDeviceCreate(BaseModel):
+    device_name: str = Field(min_length=1, max_length=120)
+
+
+class AgentSyncStart(BaseModel):
+    device_id: str
+
+
+class AgentSyncFinish(BaseModel):
+    status: str = Field(pattern="^(completed|failed|cancelled)$")
+    records_received: int = Field(default=0, ge=0)
+    message: str | None = Field(default=None, max_length=1000)
+
+
+@app.get("/api/v1/agent-devices")
+def list_agent_devices(
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """List the signed-in user's registered Windows agents."""
+    return _supabase_rest_request(
+        "GET", "agent_devices", token,
+        params={
+            "select": "id,device_name,last_seen_at,revoked_at,created_at",
+            "user_id": f"eq.{claims['sub']}",
+            "order": "created_at.desc",
+        },
+    )
+
+
+@app.post("/api/v1/agent-devices", status_code=201)
+def register_agent_device(
+    payload: AgentDeviceCreate,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Register a device under the verified account; no machine secret is stored."""
+    return _supabase_rest_request(
+        "POST", "agent_devices", token,
+        params={"select": "id,device_name,created_at"},
+        json_body={"user_id": claims["sub"], "device_name": payload.device_name.strip()},
+        prefer="return=representation",
+    )
+
+
+@app.delete("/api/v1/agent-devices/{device_id}", status_code=204)
+def revoke_agent_device(
+    device_id: str,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> None:
+    """Soft-revoke an owned device; existing user access tokens remain user-controlled."""
+    from datetime import datetime, timezone
+    _supabase_rest_request(
+        "PATCH", "agent_devices", token,
+        params={"id": f"eq.{device_id}", "user_id": f"eq.{claims['sub']}", "revoked_at": "is.null"},
+        json_body={"revoked_at": datetime.now(timezone.utc).isoformat()},
+        prefer="return=minimal",
+    )
+
+
+@app.post("/api/v1/agent-sync-runs", status_code=201)
+def start_agent_sync(
+    payload: AgentSyncStart,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Start a sync record only for an active device belonging to this user."""
+    devices = _supabase_rest_request(
+        "GET", "agent_devices", token,
+        params={
+            "select": "id",
+            "id": f"eq.{payload.device_id}",
+            "user_id": f"eq.{claims['sub']}",
+            "revoked_at": "is.null",
+            "limit": "1",
+        },
+    )
+    if not devices:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "agent_device_not_found", "message": "No active device with this ID belongs to the signed-in user."},
+        )
+    return _supabase_rest_request(
+        "POST", "agent_sync_runs", token,
+        params={"select": "id,device_id,status,records_received,started_at"},
+        json_body={"user_id": claims["sub"], "device_id": payload.device_id, "status": "running"},
+        prefer="return=representation",
+    )
+
+
+@app.patch("/api/v1/agent-sync-runs/{run_id}")
+def finish_agent_sync(
+    run_id: str,
+    payload: AgentSyncFinish,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Finish only the signed-in user's sync run; no opportunity payloads are accepted here."""
+    from datetime import datetime, timezone
+    return _supabase_rest_request(
+        "PATCH", "agent_sync_runs", token,
+        params={
+            "id": f"eq.{run_id}",
+            "user_id": f"eq.{claims['sub']}",
+            "status": "eq.running",
+            "select": "id,status,records_received,finished_at,message",
+        },
+        json_body={
+            "status": payload.status,
+            "records_received": payload.records_received,
+            "finished_at": datetime.now(timezone.utc).isoformat(),
+            "message": payload.message,
+        },
+        prefer="return=representation",
     )
 
 
