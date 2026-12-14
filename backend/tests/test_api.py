@@ -201,11 +201,13 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["json"]["records_received"], 12)
 
     def test_agent_sync_finish_rejects_non_terminal_status(self):
-        response = self.client.patch(
-            "/api/v1/agent-sync-runs/run-1",
-            headers={"Authorization": "Bearer user-token"},
-            json={"status": "running", "records_received": 0},
-        )
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        with patch("backend.app.verify_access_token", return_value=claims):
+            response = self.client.patch(
+                "/api/v1/agent-sync-runs/run-1",
+                headers={"Authorization": "Bearer user-token"},
+                json={"status": "running", "records_received": 0},
+            )
         self.assertEqual(response.status_code, 422)
 
 
@@ -220,7 +222,7 @@ class ApiFoundationTests(unittest.TestCase):
                 headers={"Authorization": "Bearer user-token"},
             )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(request.call_args.kwargs["method"], "PATCH")
+        self.assertEqual(request.call_args.args[0], "PATCH")
         self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
         self.assertEqual(request.call_args.kwargs["params"]["revoked_at"], "is.null")
         self.assertIn("last_seen_at", request.call_args.kwargs["json"])
@@ -251,11 +253,13 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertNotIn("external_id", row)
 
     def test_local_opportunity_import_requires_at_least_one_record(self):
-        response = self.client.post(
-            "/api/v1/my-opportunities/import",
-            headers={"Authorization": "Bearer user-token"},
-            json={"records": []},
-        )
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        with patch("backend.app.verify_access_token", return_value=claims):
+            response = self.client.post(
+                "/api/v1/my-opportunities/import",
+                headers={"Authorization": "Bearer user-token"},
+                json={"records": []},
+            )
         self.assertEqual(response.status_code, 422)
 
     def test_user_opportunities_query_is_limited_to_local_user_records(self):
@@ -316,11 +320,13 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertIn("approved_at", request.call_args.kwargs["json"])
 
     def test_proposal_cannot_be_marked_submitted_via_api(self):
-        response = self.client.patch(
-            "/api/v1/proposals/proposal-1",
-            headers={"Authorization": "Bearer user-token"},
-            json={"status": "submitted"},
-        )
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        with patch("backend.app.verify_access_token", return_value=claims):
+            response = self.client.patch(
+                "/api/v1/proposals/proposal-1",
+                headers={"Authorization": "Bearer user-token"},
+                json={"status": "submitted"},
+            )
         self.assertEqual(response.status_code, 422)
 
     def test_new_proposal_is_always_created_as_draft(self):
