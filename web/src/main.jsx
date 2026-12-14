@@ -57,6 +57,7 @@ function displayJobValue(value) {
 
 function App() {
   const [health, setHealth] = useState("checking");
+  const [activePage, setActivePage] = useState("opportunities");
   const [filters, setFilters] = useState(initialFilters);
   const [savedSearches, setSavedSearches] = useState(() => supabase ? [] : readLocalSearches());
   const [savedSearchName, setSavedSearchName] = useState("");
@@ -207,6 +208,16 @@ function App() {
       setProposals(proposalRows || []);
       setLocalOpportunities(opportunityRows || []);
       setClients(clientRows || []);
+      try {
+        const { data: decisionRows, error: decisionError } = await supabase
+          .from("opportunity_decisions")
+          .select("external_job_id,status")
+          .order("updated_at", { ascending: false });
+        if (decisionError) throw decisionError;
+        setOpportunityDecisions(Object.fromEntries((decisionRows || []).map((row) => [row.external_job_id, row.status])));
+      } catch (decisionError) {
+        setWorkspaceMessage("تعذر تحميل قرارات الوظائف المحفوظة: " + decisionError.message);
+      }
       try {
         const [deviceRows, jobRows] = await Promise.all([
           apiRequest("/api/v1/agent-devices"),
@@ -463,6 +474,34 @@ function App() {
     }
   }
 
+  async function saveLiveOpportunityDecision(item, status) {
+    const externalJobId = item.id || item.job_id || item.url || item.job_url || item.link;
+    if (!session?.user || !supabase) {
+      setWorkspaceMessage("سجّل الدخول لحفظ قرارك في حسابك.");
+      return;
+    }
+    if (!externalJobId) {
+      setWorkspaceMessage("لم يزوّد مصدر Upwork هذه الوظيفة بمعرّف ثابت؛ لم نحفظ قراراً قد يرتبط بوظيفة أخرى.");
+      return;
+    }
+    try {
+      const { error } = await supabase.from("opportunity_decisions").upsert({
+        user_id: session.user.id,
+        external_job_id: String(externalJobId),
+        title: item.title || "وظيفة على Upwork",
+        status,
+        job_url: item.url || item.job_url || item.link || null
+      }, { onConflict: "user_id,external_job_id" });
+      if (error) throw error;
+      setOpportunityDecisions((current) => ({ ...current, [String(externalJobId)]: status }));
+      setWorkspaceMessage(status === "interested"
+        ? "حُفظت الوظيفة ضمن الوظائف المهتم بها في حسابك."
+        : "حُفظت الوظيفة ضمن الوظائف التي تجاهلتها في حسابك. يمكنك تغيير القرار لاحقاً.");
+    } catch (error) {
+      setWorkspaceMessage("تعذر حفظ القرار: " + error.message);
+    }
+  }
+
   function prepareLiveJobProposal(item) {
     const description = item.description || item.description_text || item.summary || "";
     if (!description.trim()) {
@@ -473,8 +512,8 @@ function App() {
     setProposalDescription(description);
     setProposalEnglish("");
     setProposalArabic("");
-    setWorkspaceMessage("نُقلت الوظيفة الحية إلى نموذج العرض. أكمل ملفك المهني إن لزم، ثم ولّد المسودة الإنجليزية والترجمة العربية للمراجعة.");
-    document.getElementById("proposals")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setWorkspaceMessage("نُقلت بيانات الوظيفة إلى صفحة عروض التقديم. أنشئ المسودة وراجعها قبل حفظها؛ لن تُرسل إلى Upwork.");
+    setActivePage("proposals");
   }
 
   async function createProposal(event) {
@@ -657,18 +696,26 @@ function App() {
         <div className="brand-mark">U<span>AI</span></div>
         <div className="brand-copy"><strong>Upwork Assistant</strong><small>بيئة إنجاز المشاريع</small></div>
         <nav aria-label="التنقل الرئيسي">
-          <a className="active" href="#opportunities">⌕ <span>اكتشاف الوظائف</span></a>
-          <a href="#proposals">↗ <span>عروض التقديم</span></a>
-          <a href="#projects">▤ <span>مشاريعي</span></a>
-          <a href="#workspace">✳ <span>مساحة التنفيذ</span></a>
-          <a href="#delivery">✓ <span>المراجعة والتسليم</span></a>
+          <button type="button" className={activePage === "opportunities" ? "active" : ""} onClick={() => setActivePage("opportunities")}>⌕ <span>اكتشاف الوظائف</span></button>
+          <button type="button" className={activePage === "profile" ? "active" : ""} onClick={() => setActivePage("profile")}>◎ <span>الملف المهني</span></button>
+          <button type="button" className={activePage === "proposals" ? "active" : ""} onClick={() => setActivePage("proposals")}>↗ <span>عروض التقديم</span></button>
+          <button type="button" className={activePage === "projects" ? "active" : ""} onClick={() => setActivePage("projects")}>▤ <span>المشاريع والمهام</span></button>
+          <button type="button" className={activePage === "clients" ? "active" : ""} onClick={() => setActivePage("clients")}>♧ <span>العملاء والمحادثات</span></button>
+          <button type="button" className={activePage === "local" ? "active" : ""} onClick={() => setActivePage("local")}>＋ <span>فرص مدخلة يدوياً</span></button>
         </nav>
         <div className="sidebar-note"><span className="pulse"></span> الإنسان يقود، والذكاء الاصطناعي يساعد.</div>
       </aside>
 
-      <main className="main-content">
+      <main className="main-content" data-page={activePage}>
         <header className="topbar">
-          <div><span className="eyebrow">مساحة العمل</span><h1>ابدأ من الفرصة، وانتهِ بإنجاز المشروع.</h1></div>
+          <div><span className="eyebrow">مساحة العمل</span><h1>{({
+            opportunities: "اكتشاف الوظائف وتحليلها",
+            profile: "ملفك المهني",
+            proposals: "عروض التقديم ومسوداتها",
+            projects: "إدارة المشاريع والمهام",
+            clients: "العملاء والمحادثات",
+            local: "الفرص المدخلة يدوياً"
+          })[activePage]}</h1></div>
           <div className={`connection-pill ${health}`}><i></i>{health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"}</div>
         </header>
 
@@ -797,6 +844,8 @@ function App() {
                   <div className="agent-job-cards">
                     {jobs.map((item, index) => {
                       const url = item.url || item.job_url || item.link;
+                      const decisionId = String(item.id || item.job_id || url || "");
+                      const decision = opportunityDecisions[decisionId];
                       const client = item.client || {};
                       const skills = displayJobValue(item.skills);
                       const budget = displayJobValue(item.budget);
@@ -818,12 +867,12 @@ function App() {
                         {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل كما منحه المستقلون بعد العمل معه: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
                         <div className="form-actions live-job-actions">
                           <button type="button" className="secondary-button" onClick={() => analyzeOpportunity(item, `live:${job.id}:${item.id || item.job_id || index}`)} disabled={!session}>تحليل الوظيفة بواسطة Gemini</button>
-                          <button type="button" className="text-button" onClick={() => setOpportunityDecisions((current) => ({ ...current, [`live:${job.id}:${item.id || item.job_id || index}`]: "interested" }))}>مهتم بهذه الوظيفة</button>
-                          <button type="button" className="text-button" onClick={() => setOpportunityDecisions((current) => ({ ...current, [`live:${job.id}:${item.id || item.job_id || index}`]: "ignored" }))}>تجاهل</button>
-                          <button type="button" className="text-button" onClick={() => prepareLiveJobProposal(item)}>إعداد عرض لهذه الوظيفة</button>
+                          <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "interested")} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم بهذه الوظيفة" : "مهتم بهذه الوظيفة"}</button>
+                          <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "ignored")} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
+                          <button type="button" className="decision-button proposal-action" onClick={() => prepareLiveJobProposal(item)} disabled={!item.description && !item.description_text && !item.summary}>إعداد عرض لهذه الوظيفة</button>
                         </div>
-                        {opportunityDecisions[`live:${job.id}:${item.id || item.job_id || index}`] === "interested" && <p className="agent-job-skills">قرارك: مهتم — لم يتم إرسال أي شيء.</p>}
-                        {opportunityDecisions[`live:${job.id}:${item.id || item.job_id || index}`] === "ignored" && <p className="agent-job-skills">قرارك: تجاهل — يمكنك تغيير القرار لاحقاً.</p>}
+                        {decision === "interested" && <p className="decision-feedback">محفوظة في قائمة الوظائف المهتم بها.</p>}
+                        {decision === "ignored" && <p className="decision-feedback muted">محفوظة في قائمة الوظائف المتجاهلة. يمكنك تغيير القرار.</p>}
                         {opportunityAnalysis[`live:${job.id}:${item.id || item.job_id || index}`] && <div className="status-card"><p>{opportunityAnalysis[`live:${job.id}:${item.id || item.job_id || index}`]}</p></div>}
                         {url && <a className="agent-job-link" href={url} target="_blank" rel="noreferrer">فتح الوظيفة على Upwork ↗</a>}
                       </article>;
@@ -924,7 +973,7 @@ function App() {
             <div><strong>{proposal.title}</strong><small>الحالة: {proposal.status}</small><p>{proposal.cover_letter_en}</p></div>
           </article>)}</div>
         </section>
-        {workspaceMessage && <p className="status-card" role="status">{workspaceMessage}</p>}
+        {workspaceMessage && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
 
         <section className="next-steps">
           <div><span className="step-number">02</span><h3>تحليل الفرص</h3><p>مطابقة الخبرة، قابلية التنفيذ، مساهمة AI، التدخل البشري والجدوى.</p></div>
