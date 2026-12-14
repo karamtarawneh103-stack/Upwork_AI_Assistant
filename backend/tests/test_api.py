@@ -1,0 +1,32 @@
+import unittest
+
+from fastapi.testclient import TestClient
+
+from backend.app import app
+
+
+class ApiFoundationTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+
+    def test_health_reports_api_and_source_separately(self):
+        response = self.client.get("/api/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ok")
+        self.assertEqual(response.json()["opportunity_source"], "not_connected")
+
+    def test_jobs_endpoint_does_not_fabricate_records(self):
+        response = self.client.get("/api/v1/opportunities")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"]["code"], "opportunity_source_not_connected")
+        self.assertIn("No sample or mock jobs", response.json()["detail"]["message"])
+
+    def test_invalid_budget_range_is_rejected(self):
+        response = self.client.get(
+            "/api/v1/opportunities", params={"min_budget": 500, "max_budget": 100}
+        )
+        self.assertEqual(response.status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()
