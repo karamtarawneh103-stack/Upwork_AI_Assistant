@@ -46,3 +46,33 @@
 .agent-job-link{display:inline-block;margin-top:10px;color:#557a34;font-size:11px;font-weight:700;text-decoration:none}
 .load-more-jobs{margin-top:14px;min-height:42px;padding:0 18px}
 @media(max-width:700px){.auth-panel{padding:24px}.agent-job-card-top{flex-direction:column}.agent-job-heading{align-items:flex-start;flex-direction:column}.agent-result-summary{align-items:flex-start;flex-direction:column}}
+
+
+/* Workspace navigation: one focused destination at a time. */
+.sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;align-self:start}
+.sidebar nav button{width:100%;border:0;background:transparent;color:#9eabc0;text-align:right;text-decoration:none;padding:12px;border-radius:10px;font:inherit;font-size:13px;display:flex;gap:12px;align-items:center;cursor:pointer}
+.sidebar nav button.active,.sidebar nav button:hover{background:#24334a;color:#fff}
+.sidebar nav button.active{box-shadow:inset -3px 0 #c7f36b}
+.main-content[data-page="opportunities"]>:not(.topbar):not(.account-card):not(.intro-card):not(#opportunities):not(.filters-card):not(.saved-searches):not(.status-card):not(#upwork-mcp):not(.global-status):not(footer){display:none!important}
+.main-content[data-page="profile"]>:not(.topbar):not(.account-card):not(#profile):not(.global-status):not(footer){display:none!important}
+.main-content[data-page="proposals"]>:not(.topbar):not(.account-card):not(#proposals):not(.global-status):not(footer){display:none!important}
+.main-content[data-page="projects"]>:not(.topbar):not(.account-card):not(#projects):not(.global-status):not(footer){display:none!important}
+.main-content[data-page="clients"]>:not(.topbar):not(.account-card):not(#clients):not(.global-status):not(footer){display:none!important}
+.main-content[data-page="local"]>:not(.topbar):not(.account-card):not(#local-opportunities):not(.global-status):not(footer){display:none!important}
+.decision-button{border:1px solid #dfe5ec;background:#fff;color:#536176;border-radius:8px;padding:9px 12px;font:inherit;font-size:11px;cursor:pointer;min-height:38px}
+.decision-button:hover{border-color:#9fb47b;background:#f7faef}
+.decision-button.selected{border-color:#b8d38a;background:#eef7e3;color:#46632a;font-weight:700}
+.decision-button.muted{border-color:#e5caca;background:#fff5f5;color:#925858}
+.decision-button:disabled{opacity:.5;cursor:not-allowed}
+.proposal-action{color:#355d83;border-color:#cbd9e7}
+.decision-feedback{font-size:11px;color:#54743a;margin:8px 0 0}
+.decision-feedback.muted{color:#956464}
+.live-job-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.global-status{line-height:1.7}
+@media(max-width:700px){
+  .sidebar{position:sticky;top:0;min-height:auto;height:auto;padding:12px 14px}
+  .sidebar .brand-mark,.sidebar .brand-copy,.sidebar-note{display:none}
+  .sidebar nav{display:flex;overflow-x:auto;gap:6px;padding-bottom:2px}
+  .sidebar nav button{width:auto;flex:0 0 auto;white-space:nowrap;padding:10px 12px;font-size:11px}
+  .main-content{padding:20px 14px}
+}
