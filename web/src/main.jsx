@@ -719,6 +719,8 @@ function App() {
           <div className={`connection-pill ${health}`}><i></i>{health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"}</div>
         </header>
 
+        {workspaceMessage && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
+
         <section className="account-card" aria-label="حساب المستخدم">
           <div className="account-heading"><div><strong>حساب المستخدم</strong><p>{!supabase ? "إعداد الاتصال بقاعدة الحسابات غير مكتمل." : session?.user ? `مسجل الدخول: ${session.user.email}` : "سجّل الدخول لمزامنة عمليات البحث بين أجهزتك."}</p></div>
             {session?.user && <button type="button" className="text-button" onClick={signOut}>تسجيل الخروج</button>}
@@ -973,7 +975,7 @@ function App() {
             <div><strong>{proposal.title}</strong><small>الحالة: {proposal.status}</small><p>{proposal.cover_letter_en}</p></div>
           </article>)}</div>
         </section>
-        {workspaceMessage && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
+
 
         <section className="next-steps">
           <div><span className="step-number">02</span><h3>تحليل الفرص</h3><p>مطابقة الخبرة، قابلية التنفيذ، مساهمة AI، التدخل البشري والجدوى.</p></div>
