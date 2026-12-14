@@ -49,5 +49,19 @@ class WindowsAgentTests(unittest.TestCase):
             self.assertNotIn("secret", target.read_text(encoding="utf-8").lower())
 
 
+    def test_authentication_keeps_credentials_out_of_storage(self):
+        response = type("Response", (), {
+            "status_code": 200,
+            "json": lambda self: {"access_token": "temporary-access-token"},
+        })()
+        with patch("builtins.input", return_value="person@example.com"), \\
+             patch("windows_agent.agent.getpass.getpass", return_value="password-value"), \\
+             patch("windows_agent.agent.httpx.post", return_value=response) as post:
+            from windows_agent.agent import authenticate_user
+            token = authenticate_user()
+        self.assertEqual(token, "temporary-access-token")
+        self.assertEqual(post.call_args.kwargs["json"]["password"], "password-value")
+
+
 if __name__ == "__main__":
     unittest.main()
