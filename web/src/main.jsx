@@ -30,6 +30,31 @@ function readLocalSearches() {
   }
 }
 
+function parseJsonFromText(value) {
+  if (typeof value !== "string") return null;
+  const start = value.indexOf("{");
+  const end = value.lastIndexOf("}");
+  if (start < 0 || end < start) return null;
+  try { return JSON.parse(value.slice(start, end + 1)); } catch { return null; }
+}
+function parseAgentSearchResult(job) {
+  const root = job?.result_payload;
+  const candidates = [root?.results, root, root?.data, root?.results?.data];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const parsed = typeof candidate === "string" ? parseJsonFromText(candidate)
+      : candidate?.raw_text ? parseJsonFromText(candidate.raw_text) : candidate;
+    if (parsed && Array.isArray(parsed.jobs)) return parsed;
+    if (parsed?.data && Array.isArray(parsed.data.jobs)) return parsed.data;
+  }
+  return null;
+}
+function displayJobValue(value) {
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (Array.isArray(value)) return value.map(displayJobValue).filter(Boolean).join("، ");
+  return "";
+}
+
 function App() {
   const [health, setHealth] = useState("checking");
   const [filters, setFilters] = useState(initialFilters);
@@ -149,6 +174,14 @@ function App() {
     return body;
   }
 
+  function applyAgentJobs(rows) {
+    const jobs = Array.isArray(rows) ? rows : [];
+    setAgentJobs(jobs);
+    const verified = jobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
+    if (verified) setSourceMessage("متصل — تم التحقق من مصدر Upwork عبر MCP. آخر نتيجة: " +
+      new Date(verified.finished_at || verified.created_at).toLocaleString());
+  }
+
   async function loadWorkspace() {
     if (!session?.access_token) {
       setProjects([]);
@@ -179,7 +212,7 @@ function App() {
           apiRequest("/api/v1/agent-jobs")
         ]);
         setAgentDevices(deviceRows || []);
-        setAgentJobs(jobRows || []);
+        applyAgentJobs(jobRows || []);
         setSelectedAgentDeviceId((current) =>
           current && (deviceRows || []).some((device) => device.id === current)
             ? current
@@ -210,6 +243,20 @@ function App() {
   }
 
   useEffect(() => { loadWorkspace(); }, [session?.access_token]);
+
+  useEffect(() => {
+    const hasActiveJobs = agentJobs.some((job) => ["pending", "running"].includes(job.status));
+    if (!session?.access_token || !hasActiveJobs) return undefined;
+    const timer = window.setInterval(async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/agent-jobs`, {
+          headers: { Authorization: `Bearer ${session.access_token}` }
+        });
+        if (response.ok) applyAgentJobs(await response.json());
+      } catch { /* Keep the last known state; manual refresh remains available. */ }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [session?.access_token, agentJobs.some((job) => ["pending", "running"].includes(job.status))]);
 
 
   async function saveProfile(event) {
@@ -298,8 +345,8 @@ function App() {
 
 
 
-  async function createAgentSearch(event) {
-    event.preventDefault();
+  async function createAgentSearch(event, cursor = null) {
+    event?.preventDefault();
     if (!selectedAgentDeviceId) {
       setWorkspaceMessage("سجّل Windows Agent في حسابك أولاً حتى يمكن تنفيذ البحث عبر Upwork MCP.");
       return;
@@ -315,12 +362,13 @@ function App() {
           skills,
           job_type: filters.payment_type || null,
           experience_level: filters.experience_level === "entry" ? "entry_level" : filters.experience_level || null,
-          mode: filters.sort_by === "newest" ? "most_recent" : "best_match"
+          mode: filters.sort_by === "newest" ? "most_recent" : "best_match",
+          cursor
         })
       });
       setWorkspaceMessage("أُرسل طلب البحث إلى Windows Agent. اترك البرنامج المحلي متصلاً حتى تظهر النتيجة.");
       const rows = await apiRequest("/api/v1/agent-jobs");
-      setAgentJobs(rows || []);
+      applyAgentJobs(rows || []);
       if (created?.[0]?.id) setWorkspaceMessage("طلب البحث في قائمة الانتظار: " + created[0].id);
     } catch (error) {
       setWorkspaceMessage(error.message);
@@ -332,7 +380,7 @@ function App() {
   async function refreshAgentJobs() {
     try {
       const rows = await apiRequest("/api/v1/agent-jobs");
-      setAgentJobs(rows || []);
+      applyAgentJobs(rows || []);
     } catch (error) {
       setWorkspaceMessage(error.message);
     }
@@ -569,6 +617,28 @@ function App() {
     }
   }
 
+  if (supabase && !session?.user) {
+    return (
+      <div className="auth-screen" dir="rtl">
+        <section className="auth-panel">
+          <div className="brand-mark">U<span>AI</span></div>
+          <span className="eyebrow">Upwork AI Assistant</span>
+          <h1>{authMode === "signup" ? "إنشاء حساب جديد" : "مرحباً بعودتك"}</h1>
+          <p>سجّل الدخول أولاً للوصول إلى مساحة العمل والبحث والنتائج.</p>
+          <form className="auth-form auth-form-panel" onSubmit={authenticate}>
+            <input type="email" required autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني" />
+            <input type="password" required minLength="8" autoComplete={authMode === "signup" ? "new-password" : "current-password"} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="كلمة المرور" aria-label="كلمة المرور" />
+            <button className="primary-button" disabled={authBusy}>{authBusy ? "جارٍ التحقق..." : authMode === "signup" ? "إنشاء الحساب" : "تسجيل الدخول"}</button>
+          </form>
+          <button type="button" className="text-button auth-switch" onClick={() => { setAuthMode(authMode === "signup" ? "signin" : "signup"); setAuthMessage(""); }}>
+            {authMode === "signup" ? "لديك حساب؟ تسجيل الدخول" : "مستخدم جديد؟ إنشاء حساب"}
+          </button>
+          {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -695,17 +765,63 @@ function App() {
           </form>
           {!agentDevices.some((device) => !device.revoked_at) &&
             <p className="empty-saved">لم يُسجَّل جهاز Windows بعد. يجب تشغيل Windows Agent وتسجيله أولاً.</p>}
-          <div className="saved-list">
-            {agentJobs.map((job) => <article className="saved-item" key={job.id}>
-              <div>
-                <strong>بحث Upwork · {job.status}</strong>
-                <small>{job.created_at ? new Date(job.created_at).toLocaleString() : ""}</small>
-                {job.error_message && <p>{job.error_message}</p>}
-                {job.status === "completed" && job.result_payload &&
-                  <pre className="agent-result">{JSON.stringify(job.result_payload, null, 2)}</pre>}
-              </div>
-            </article>)}
+          <div className="agent-job-history">
+            {agentJobs.map((job) => {
+              const result = job.status === "completed" ? parseAgentSearchResult(job) : null;
+              const jobs = Array.isArray(result?.jobs) ? result.jobs : [];
+              return <article className="agent-job-entry" key={job.id}>
+                <div className="agent-job-heading">
+                  <strong>بحث Upwork · {job.status === "completed" ? "مكتمل" : job.status === "running" ? "قيد التنفيذ" : job.status === "pending" ? "في الانتظار" : job.status}</strong>
+                  <small>{job.created_at ? new Date(job.created_at).toLocaleString() : ""}</small>
+                </div>
+                {job.error_message && <p className="agent-error">{job.error_message}</p>}
+                {job.status === "completed" && !result && <p className="empty-saved">اكتمل الطلب، لكن تعذر تفسير تنسيق النتيجة.</p>}
+                {result && <>
+                  <div className="agent-result-summary">
+                    <strong>تم تحميل {jobs.length} وظيفة في هذه الدفعة</strong>
+                    {Number.isFinite(Number(result.total_matching)) && <span>عدد المطابقات الذي أبلغ عنه Upwork: {Number(result.total_matching).toLocaleString("en-US")}</span>}
+                    <span>{result.hasMore ? "توجد دفعات إضافية متاحة من المصدر." : "لا توجد دفعات إضافية معلنة لهذه العملية."}</span>
+                  </div>
+                  <div className="agent-job-cards">
+                    {jobs.map((item, index) => {
+                      const url = item.url || item.job_url || item.link;
+                      const client = item.client || {};
+                      const skills = displayJobValue(item.skills);
+                      const budget = displayJobValue(item.budget);
+                      return <article className="agent-job-card" key={item.id || item.job_id || url || index}>
+                        <div className="agent-job-card-top">
+                          <strong>{url ? <a href={url} target="_blank" rel="noreferrer">{item.title || "وظيفة على Upwork"}</a> : (item.title || "وظيفة على Upwork")}</strong>
+                          {budget && <span className="job-budget">{budget}</span>}
+                        </div>
+                        <div className="agent-job-meta">
+                          {item.experience_level && <span>الخبرة: {displayJobValue(item.experience_level)}</span>}
+                          {item.duration && <span>المدة: {displayJobValue(item.duration)}</span>}
+                          {item.engagement && <span>الالتزام: {displayJobValue(item.engagement)}</span>}
+                          {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
+                          {client.verification_status && <span>توثيق العميل: {displayJobValue(client.verification_status)}</span>}
+                          {item.published_date && <span>النشر: {displayJobValue(item.published_date)}</span>}
+                          {item.proposals_tier && <span>العروض: {displayJobValue(item.proposals_tier)}</span>}
+                        </div>
+                        {skills && <p className="agent-job-skills"><b>المهارات:</b> {skills}</p>}
+                        {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل كما منحه المستقلون بعد العمل معه: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
+                        {url && <a className="agent-job-link" href={url} target="_blank" rel="noreferrer">فتح الوظيفة على Upwork ↗</a>}
+                      </article>;
+                    })}
+                  </div>
+                </>}
+              </article>;
+            })}
           </div>
+          {(() => {
+            const latest = agentJobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
+            const data = latest ? parseAgentSearchResult(latest) : null;
+            return data?.hasMore && data?.next_cursor ? (
+              <button type="button" className="secondary-button load-more-jobs" disabled={agentJobBusy}
+                onClick={() => createAgentSearch(null, data.next_cursor)}>
+                {agentJobBusy ? "جارٍ طلب الدفعة التالية..." : "تحميل المزيد من الوظائف"}
+              </button>
+            ) : null;
+          })()}
         </section>
 
         <section className="workspace-section" id="clients">
