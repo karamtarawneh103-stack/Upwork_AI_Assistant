@@ -25,6 +25,22 @@ class GeminiAdapterTests(unittest.TestCase):
         self.assertEqual(post.call_args.kwargs["headers"]["x-goog-api-key"], "test-key")
         self.assertEqual(post.call_args.kwargs["json"]["model"], "approved-model")
 
+    def test_extracts_interactions_model_output_step(self):
+        response = Mock(status_code=200)
+        response.json.return_value = {
+            "status": "completed",
+            "steps": [
+                {"type": "thought", "content": []},
+                {"type": "model_output", "content": [
+                    {"type": "text", "text": "Actual Interactions API response"}
+                ]},
+            ],
+        }
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key", "GEMINI_MODEL": "approved-model"}):
+            with patch("backend.ai_service.httpx.post", return_value=response):
+                result = generate_text(system_instruction="system", user_input="input")
+        self.assertEqual(result, "Actual Interactions API response")
+
     def test_quota_error_does_not_fallback(self):
         response = Mock(status_code=429)
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key", "GEMINI_MODEL": "approved-model"}):
