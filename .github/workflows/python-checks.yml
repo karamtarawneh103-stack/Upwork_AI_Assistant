@@ -52,8 +52,23 @@ jobs:
           python-version: "3.11"
       - name: Install companion dependencies and packager
         run: python -m pip install -r requirements.txt pyinstaller
-      - name: Build standalone GUI executable
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name UpworkAIConnector --hidden-import mcp_adapter windows_app.py
+      - name: Install official Codex CLI runtime for bundling
+        shell: pwsh
+        run: |
+          $env:CODEX_NON_INTERACTIVE = "1"
+          irm https://chatgpt.com/codex/install.ps1 | iex
+          $current = Join-Path $env:USERPROFILE ".codex\packages\standalone\current"
+          $resolved = (Resolve-Path $current).Path
+          $source = Join-Path $resolved "bin\codex.exe"
+          if (-not (Test-Path $source)) { throw "Official Codex standalone package is missing bin\codex.exe" }
+          $bundle = Join-Path $env:RUNNER_TEMP "codex_runtime"
+          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+          Copy-Item -Path (Join-Path $resolved "*") -Destination $bundle -Recurse -Force
+          if (-not (Test-Path (Join-Path $bundle "bin\codex.exe"))) { throw "Codex runtime bundle validation failed" }
+      - name: Build standalone GUI executable with bundled Codex CLI
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name UpworkAIConnector --hidden-import mcp_adapter --hidden-import codex_runtime --add-data "$env:RUNNER_TEMP\codex_runtime;codex_runtime" windows_app.py
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
