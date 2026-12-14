@@ -298,7 +298,16 @@ class AssistantSetup(tk.Tk):
                     try:
                         data = json.loads(result.text)
                     except ValueError:
-                        data = {"raw_text": result.text[:20000]}
+                        # Codex may add a short explanation before the MCP JSON.
+                        # Decode the first complete JSON object without trusting
+                        # any prose around it as structured data.
+                        start = result.text.find("{")
+                        try:
+                            if start < 0:
+                                raise ValueError("No JSON object in MCP response")
+                            data, _ = json.JSONDecoder().raw_decode(result.text[start:])
+                        except ValueError:
+                            data = {"raw_text": result.text[:20000]}
                     result_payload = {"results": data} if isinstance(data, list) else (data if isinstance(data, dict) else {"data": data})
                     client.patch(f"/api/v1/agent-jobs/{job_id}", headers=headers,
                                  json={"status": "completed", "result_payload": result_payload}).raise_for_status()
