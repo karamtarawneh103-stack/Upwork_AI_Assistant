@@ -142,7 +142,7 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         mocked = Mock(status_code=201, content=b'[{"id":"device-1","device_name":"Work PC"}]')
         mocked.json.return_value = [{"id": "device-1", "device_name": "Work PC"}]
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.httpx.request", return_value=mocked) as request:
             response = self.client.post(
                 "/api/v1/agent-devices",
@@ -157,7 +157,7 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         device_lookup = Mock(status_code=200, content=b"[]")
         device_lookup.json.return_value = []
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.httpx.request", return_value=device_lookup):
             response = self.client.post(
                 "/api/v1/agent-sync-runs",
@@ -173,7 +173,7 @@ class ApiFoundationTests(unittest.TestCase):
         active_device.json.return_value = [{"id": "device-1"}]
         created_run = Mock(status_code=201, content=b'[{"id":"run-1","status":"running"}]')
         created_run.json.return_value = [{"id": "run-1", "status": "running"}]
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.httpx.request", side_effect=[active_device, created_run]) as request:
             response = self.client.post(
                 "/api/v1/agent-sync-runs",
@@ -188,7 +188,7 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         mocked = Mock(status_code=200, content=b'[{"id":"run-1","status":"completed"}]')
         mocked.json.return_value = [{"id": "run-1", "status": "completed"}]
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.httpx.request", return_value=mocked) as request:
             response = self.client.patch(
                 "/api/v1/agent-sync-runs/run-1",
@@ -213,7 +213,7 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         mocked = Mock(status_code=200, content=b'[{"id":"device-1","last_seen_at":"2026-12-14T00:00:00Z"}]')
         mocked.json.return_value = [{"id": "device-1", "last_seen_at": "2026-12-14T00:00:00Z"}]
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.httpx.request", return_value=mocked) as request:
             response = self.client.post(
                 "/api/v1/agent-devices/device-1/heartbeat",
@@ -230,7 +230,7 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         mocked = Mock(status_code=201, content=b'[{"id":"local-1","source_type":"user_local","title":"My brief"}]')
         mocked.json.return_value = [{"id": "local-1", "source_type": "user_local", "title": "My brief"}]
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.httpx.request", return_value=mocked) as request:
             response = self.client.post(
                 "/api/v1/my-opportunities/import",
@@ -262,7 +262,7 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         mocked = Mock(status_code=200, content=b"[]")
         mocked.json.return_value = []
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.httpx.request", return_value=mocked) as request:
             response = self.client.get(
                 "/api/v1/my-opportunities?page=2&page_size=20",
@@ -279,7 +279,7 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         empty = Mock(status_code=200, content=b"[]")
         empty.json.return_value = []
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.httpx.request", return_value=empty):
             response = self.client.post(
                 "/api/v1/projects/foreign-project/tasks",
@@ -304,7 +304,7 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         mocked = Mock(status_code=200, content=b'[{"id":"task-1","status":"done"}]')
         mocked.json.return_value = [{"id": "task-1", "status": "done"}]
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.httpx.request", return_value=mocked) as request:
             response = self.client.patch(
                 "/api/v1/projects/project-1/tasks/task-1",
