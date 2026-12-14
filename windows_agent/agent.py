@@ -142,13 +142,19 @@ def poll_search_jobs(
     """Run only explicitly queued, read-only Upwork job searches on this Windows device."""
     adapter = CodexMCPAdapter(timeout=120)
     status = adapter.health_check()
-    if not status.get("ok") or status.get("mcp") != "configured" or status.get("auth") != "authenticated":
+    if not status.get("ok") or status.get("mcp") != "configured":
         raise AgentError(
-            "Upwork MCP is not confirmed as authenticated in Codex. Run LOGIN_UPWORK_CHROME.bat first; "
-            "the companion will not claim jobs until OAuth is verified."
+            "The official Upwork MCP server is not configured in Codex. Run LOGIN_UPWORK_CHROME.bat first."
+        )
+    # A real, read-only account lookup verifies OAuth; CLI configuration text alone is not proof.
+    account_check = adapter.call("list_accounts", {})
+    if not account_check.ok:
+        raise AgentError(
+            "Upwork MCP OAuth could not be verified by list_accounts. Complete LOGIN_UPWORK_CHROME.bat first. "
+            + (account_check.error or "")
         )
 
-    print("Upwork MCP authenticated. Waiting for user-requested search jobs. Press Ctrl+C to stop.")
+    print("Upwork MCP OAuth verified by a live read-only account lookup. Waiting for user-requested search jobs. Press Ctrl+C to stop.")
     while True:
         api_request(client, "POST", f"/api/v1/agent-devices/{device_id}/heartbeat", token)
         claimed = api_request(client, "POST", f"/api/v1/agent-devices/{device_id}/jobs/next", token)
