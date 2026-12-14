@@ -24,16 +24,36 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Starting Upwork authentication...
+echo Checking the official Upwork MCP server configuration...
 echo.
+codex mcp list | findstr /i "upwork" >nul
+if errorlevel 1 (
+    echo Adding the official Upwork MCP server to Codex...
+    codex mcp add upwork --url https://mcp.upwork.com/mcp
+    if errorlevel 1 (
+        echo ERROR: Could not add the official Upwork MCP server.
+        pause
+        exit /b 1
+    )
+) else (
+    echo Upwork MCP is already configured.
+)
+
+echo.
+echo Starting Upwork OAuth authentication...
 echo The command will display an authorization URL.
-echo Copy that URL and open it in Google Chrome.
-echo Complete login and authorization.
+echo Open it in Google Chrome, sign in to Upwork, and approve access.
 echo Then paste the FULL redirect URL back into this window.
 echo.
 codex mcp login upwork --no-browser
+if errorlevel 1 (
+    echo.
+    echo ERROR: Upwork OAuth authentication did not complete.
+    pause
+    exit /b 1
+)
 
 echo.
-echo Authentication command finished. Check the output above for errors.
+echo Upwork OAuth command completed. Verify with: codex mcp list
 pause
 endlocal
