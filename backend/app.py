@@ -363,6 +363,48 @@ def finish_agent_sync(
 
 
 
+
+class ProfessionalProfileUpdate(BaseModel):
+    display_name: str | None = Field(default=None, max_length=120)
+    experience_level: str | None = Field(default=None, pattern="^(entry|intermediate|expert)$")
+    english_level: str | None = Field(default=None, pattern="^(beginner|basic|intermediate|advanced|fluent|native)$")
+    has_certifications: bool | None = None
+    service_categories: list[str] | None = Field(default=None, max_length=20)
+    skills: list[str] | None = Field(default=None, max_length=100)
+    work_history: list[dict[str, Any]] | None = Field(default=None, max_length=30)
+    certifications: list[dict[str, Any]] | None = Field(default=None, max_length=30)
+    portfolio_items: list[dict[str, Any]] | None = Field(default=None, max_length=30)
+    profile_summary_en: str | None = Field(default=None, max_length=12000)
+    profile_summary_ar: str | None = Field(default=None, max_length=12000)
+
+
+@app.get("/api/v1/profile")
+def get_professional_profile(
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    rows = _supabase_rest_request("GET", "profiles", token, params={
+        "select": "id,display_name,preferred_language,experience_level,english_level,has_certifications,service_categories,skills,work_history,certifications,portfolio_items,profile_summary_en,profile_summary_ar,updated_at",
+        "id": f"eq.{claims['sub']}", "limit": "1",
+    })
+    return rows[0] if rows else None
+
+
+@app.patch("/api/v1/profile")
+def update_professional_profile(
+    payload: ProfessionalProfileUpdate,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one profile field is required.")
+    return _supabase_rest_request("PATCH", "profiles", token, params={
+        "id": f"eq.{claims['sub']}",
+        "select": "id,display_name,experience_level,english_level,has_certifications,service_categories,skills,work_history,certifications,portfolio_items,profile_summary_en,profile_summary_ar,updated_at",
+    }, json_body=updates, prefer="return=representation")
+
+
 class OpportunityAIRequest(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     description: str = Field(min_length=1, max_length=30000)
