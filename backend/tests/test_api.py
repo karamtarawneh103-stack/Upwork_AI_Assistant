@@ -370,7 +370,7 @@ class ApiFoundationTests(unittest.TestCase):
                     headers={"Authorization": "Bearer user-token"},
                     json={
                         "title": "Python task", "description": "Build a script",
-                        "verified_profile_facts": "Python experience: 4 years",
+                        "user_supplied_profile_facts": "Python experience: 4 years",
                     },
                 )
         self.assertEqual(response.status_code, 200)
