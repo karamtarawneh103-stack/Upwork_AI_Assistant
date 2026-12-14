@@ -84,9 +84,12 @@ latest successful Application checks run and extract the ZIP. The executable
 provides the OAuth and app-account setup screens and keeps the local read-only
 search companion connected while it is open.
 
-Important: the GUI executable bundles Python and the companion code, so end users
-do not need Python, Git, or a repository checkout. The official Codex CLI remains
-a separate prerequisite because Upwork OAuth is performed by that locally
-authenticated official client; the app does not collect Upwork passwords or
-store Upwork OAuth tokens in the cloud. The GUI opens the official authorization
-page and guides the user through the redirect step.
+The GUI executable bundles Python, the companion code, and the complete official
+Windows x64 Codex standalone runtime downloaded from OpenAI during the trusted
+GitHub Actions build. On first launch it extracts that runtime into
+%LOCALAPPDATA%\\UpworkAIAssistant\\codex-runtime; users do not need to install
+Python, Git, or Codex separately. Codex user configuration and OAuth credentials
+remain in the user's %USERPROFILE%\\.codex directory and are never bundled,
+copied to the app server, or included in the EXE. The GUI opens the official
+authorization page and guides the user through the redirect step. Each build
+artifact contains the Codex version resolved by the official installer.
