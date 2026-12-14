@@ -50,8 +50,11 @@ function App() {
   const [proposalTitle, setProposalTitle] = useState("");
   const [proposalEnglish, setProposalEnglish] = useState("");
   const [proposalArabic, setProposalArabic] = useState("");
+  const [proposalDescription, setProposalDescription] = useState("");
   const [proposals, setProposals] = useState([]);
   const [workspaceMessage, setWorkspaceMessage] = useState("");
+  const [profile, setProfile] = useState({ display_name: "", experience_level: "", english_level: "", has_certifications: "", service_categories: "", skills: "", profile_summary_en: "", profile_summary_ar: "" });
+  const [profileBusy, setProfileBusy] = useState(false);
 
   useEffect(() => {
     fetch("/api/health")
@@ -138,12 +141,23 @@ function App() {
       return;
     }
     try {
-      const [projectRows, proposalRows] = await Promise.all([
+      const [projectRows, proposalRows, profileRow] = await Promise.all([
         apiRequest("/api/v1/projects"),
-        apiRequest("/api/v1/proposals")
+        apiRequest("/api/v1/proposals"),
+        apiRequest("/api/v1/profile")
       ]);
       setProjects(projectRows || []);
       setProposals(proposalRows || []);
+      if (profileRow) setProfile({
+        display_name: profileRow.display_name || "",
+        experience_level: profileRow.experience_level || "",
+        english_level: profileRow.english_level || "",
+        has_certifications: profileRow.has_certifications === null ? "" : String(profileRow.has_certifications),
+        service_categories: (profileRow.service_categories || []).join(", "),
+        skills: (profileRow.skills || []).join(", "),
+        profile_summary_en: profileRow.profile_summary_en || "",
+        profile_summary_ar: profileRow.profile_summary_ar || ""
+      });
       const taskPairs = await Promise.all((projectRows || []).map(async (project) => [
         project.id, await apiRequest(`/api/v1/projects/${project.id}/tasks`)
       ]));
@@ -154,6 +168,53 @@ function App() {
   }
 
   useEffect(() => { loadWorkspace(); }, [session?.access_token]);
+
+
+  async function saveProfile(event) {
+    event.preventDefault();
+    setProfileBusy(true);
+    try {
+      await apiRequest("/api/v1/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          display_name: profile.display_name,
+          experience_level: profile.experience_level || null,
+          english_level: profile.english_level || null,
+          has_certifications: profile.has_certifications === "" ? null : profile.has_certifications === "true",
+          service_categories: profile.service_categories.split(",").map((x) => x.trim()).filter(Boolean),
+          skills: profile.skills.split(",").map((x) => x.trim()).filter(Boolean),
+          profile_summary_en: profile.profile_summary_en,
+          profile_summary_ar: profile.profile_summary_ar
+        })
+      });
+      setWorkspaceMessage("تم حفظ الملف المهني في حسابك.");
+    } catch (error) { setWorkspaceMessage(error.message); }
+    finally { setProfileBusy(false); }
+  }
+
+  async function generateProposalDraft() {
+    const facts = [
+      `Experience level: ${profile.experience_level}`,
+      `English level: ${profile.english_level}`,
+      `Certifications: ${profile.has_certifications}`,
+      `Services: ${profile.service_categories}`,
+      `Skills: ${profile.skills}`,
+      `Profile summary (English): ${profile.profile_summary_en}`,
+      `Profile summary (Arabic): ${profile.profile_summary_ar}`
+    ].join("\\n");
+    try {
+      const result = await apiRequest("/api/v1/ai/draft-proposal", {
+        method: "POST",
+        body: JSON.stringify({
+          title: proposalTitle,
+          description: proposalDescription,
+          verified_profile_facts: facts
+        })
+      });
+      setProposalEnglish(result.draft_for_review);
+      setWorkspaceMessage("أُنشئت مسودة للمراجعة. تحقق من كل معلومة قبل اعتمادها.");
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
 
   async function createProject(event) {
     event.preventDefault();
@@ -380,6 +441,24 @@ function App() {
           {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
         </section>
 
+
+        <section className="workspace-section" id="profile">
+          <div className="section-heading"><h2>الملف المهني الموثق</h2><p>أدخل الحقائق التي توافق على استخدامها في التحليل والعروض. لا تُضاف خبرات تلقائياً.</p></div>
+          <form className="auth-form" onSubmit={saveProfile}>
+            <input value={profile.display_name} onChange={(e) => setProfile((p) => ({ ...p, display_name: e.target.value }))} placeholder="الاسم المهني" />
+            <div className="filters-grid">
+              <label className="field"><span>مستوى الخبرة</span><select value={profile.experience_level} onChange={(e) => setProfile((p) => ({ ...p, experience_level: e.target.value }))}><option value="">غير محدد</option><option value="entry">مبتدئ</option><option value="intermediate">متوسط</option><option value="expert">خبير</option></select></label>
+              <label className="field"><span>مستوى الإنجليزية</span><select value={profile.english_level} onChange={(e) => setProfile((p) => ({ ...p, english_level: e.target.value }))}><option value="">غير محدد</option><option value="beginner">مبتدئ</option><option value="basic">أساسي</option><option value="intermediate">متوسط</option><option value="advanced">متقدم</option><option value="fluent">طليق</option><option value="native">لغة أم</option></select></label>
+              <label className="field"><span>هل لديك شهادات؟</span><select value={profile.has_certifications} onChange={(e) => setProfile((p) => ({ ...p, has_certifications: e.target.value }))}><option value="">غير محدد</option><option value="true">نعم</option><option value="false">لا</option></select></label>
+            </div>
+            <input value={profile.service_categories} onChange={(e) => setProfile((p) => ({ ...p, service_categories: e.target.value }))} placeholder="مجالات الخدمات، افصل بفواصل" />
+            <input value={profile.skills} onChange={(e) => setProfile((p) => ({ ...p, skills: e.target.value }))} placeholder="المهارات المثبتة، افصل بفواصل" />
+            <textarea rows="3" value={profile.profile_summary_en} onChange={(e) => setProfile((p) => ({ ...p, profile_summary_en: e.target.value }))} placeholder="Professional summary (English)" />
+            <textarea rows="3" value={profile.profile_summary_ar} onChange={(e) => setProfile((p) => ({ ...p, profile_summary_ar: e.target.value }))} placeholder="الملخص المهني بالعربية" />
+            <button className="secondary-button" type="submit" disabled={!session || profileBusy}>{profileBusy ? "جارٍ الحفظ..." : "حفظ الملف المهني"}</button>
+          </form>
+        </section>
+
         <section className="intro-card">
           <div><span className="eyebrow light">مسار العمل</span><h2>من البحث عن وظيفة إلى تسليم عمل متقن</h2><p>ابحث، قيّم، قدّم، ثم نفّذ بالتعاون مع الذكاء الاصطناعي. قراراتك وموافقتك تبقيان أساس كل خطوة.</p></div>
           <div className="workflow"><span>01 <b>اكتشف</b></span><span>02 <b>حلّل</b></span><span>03 <b>قدّم</b></span><span>04 <b>أنجز</b></span></div>
@@ -457,6 +536,8 @@ function App() {
           <div className="section-heading"><h2>مسودات عروض التقديم</h2><p>اكتب العرض بالإنجليزية واحتفظ بترجمته العربية للمراجعة. لا يوجد إرسال آلي.</p></div>
           <form className="auth-form" onSubmit={createProposal}>
             <input value={proposalTitle} onChange={(e) => setProposalTitle(e.target.value)} placeholder="عنوان الفرصة" required />
+            <textarea value={proposalDescription} onChange={(e) => setProposalDescription(e.target.value)} placeholder="وصف الوظيفة الأصلي" rows="4" />
+            <button type="button" className="secondary-button" onClick={generateProposalDraft} disabled={!session || !proposalTitle.trim() || !proposalDescription.trim()}>توليد مسودة بمساعدة AI</button>
             <textarea value={proposalEnglish} onChange={(e) => setProposalEnglish(e.target.value)} placeholder="Cover letter (English)" rows="5" />
             <textarea value={proposalArabic} onChange={(e) => setProposalArabic(e.target.value)} placeholder="الترجمة العربية للمراجعة" rows="5" />
             <button className="secondary-button" type="submit" disabled={!session}>حفظ المسودة</button>
