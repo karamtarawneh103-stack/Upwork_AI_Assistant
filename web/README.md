@@ -14,7 +14,7 @@ The Vite development server proxies `/api` to the local API on port 8000.
 
 ## Authentication and saved searches
 
-When the app starts, it connects to the dedicated Upwork Supabase project by default. `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` may override the public project URL/key for a deployment. The UI supports the UI supports email/password registration, sign-in and sign-out through Supabase Auth. Saved searches are stored in the authenticated user's `saved_searches` table. Row Level Security must be enabled by applying the SQL migration in `../supabase/migrations/` to a dedicated Upwork project.
+When the app starts, it connects to the dedicated Upwork Supabase project by default. `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` may override the public project URL/key for a deployment. The UI supports email/password registration, sign-in and sign-out through Supabase Auth. Saved searches are stored in the authenticated user's `saved_searches` table. Row Level Security must be enabled by applying the SQL migration in `../supabase/migrations/` to a dedicated Upwork project.
 
 If the public Supabase configuration is deliberately removed, saved searches remain in the current browser's local storage. This is a clearly labelled local-only mode, not cloud sync. The repository contains only the publishable browser key; no service_role or secret key is embedded.
 
