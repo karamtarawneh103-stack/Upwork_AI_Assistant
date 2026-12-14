@@ -1,5 +1,4 @@
-# Render Blueprint prepared for the user's existing Render workspace.
-# Do not deploy this Blueprint until the user explicitly connects the Render account.
+# Render Blueprint for the Upwork AI Assistant deployment.
 # Both services use free plans and autoDeploy is disabled.
 services:
   - type: web
@@ -19,7 +18,7 @@ services:
       - key: SUPABASE_PUBLISHABLE_KEY
         value: sb_publishable_lhGPUo9uBXmp3X1aak8mqg_MsGhjMkz
       - key: CORS_ALLOWED_ORIGINS
-        value: https://upwork-ai-assistant-web.onrender.com
+        value: https://upwork-ai-assistant-web-pvoy.onrender.com
 
   - type: web
     runtime: static
@@ -29,7 +28,7 @@ services:
     staticPublishPath: web/dist
     envVars:
       - key: VITE_API_BASE_URL
-        value: https://upwork-ai-assistant-api.onrender.com
+        value: https://upwork-ai-assistant-api-pvoy.onrender.com
       - key: VITE_SUPABASE_URL
         value: https://vwuzyxwmgrfwrdrwmirn.supabase.co
       - key: VITE_SUPABASE_ANON_KEY
