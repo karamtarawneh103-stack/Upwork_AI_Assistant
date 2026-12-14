@@ -1,4 +1,4 @@
-name: Python checks
+name: Application checks
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
       - main
 
 jobs:
-  tests:
+  python-checks:
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
@@ -20,7 +20,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install API dependencies
+        run: python -m pip install -r requirements.txt
       - name: Compile Python files
         run: python -m compileall -q .
-      - name: Run isolated tests
+      - name: Run desktop tests
         run: python -m unittest discover -s tests -v
+      - name: Run API tests
+        run: python -m unittest discover -s backend/tests -v
+
+  web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install web dependencies
+        working-directory: web
+        run: npm install
+      - name: Build web application
+        working-directory: web
+        run: npm run build
