@@ -18,7 +18,7 @@ from backend.ai_service import generate_text
 
 app = FastAPI(
     title="Upwork AI Assistant API",
-    version="0.4.0",
+    version="0.5.0",
     description="Human-led workflow API. External opportunity providers are connected separately.",
 )
 
