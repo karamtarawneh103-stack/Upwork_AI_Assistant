@@ -41,6 +41,8 @@ class AssistantSetup(tk.Tk):
         self.app_token: str | None = None
         self.device_id: str | None = None
         self.polling = False
+        self.stop_event = threading.Event()
+        self.oauth_verified = False
         self._build()
         self.after(150, self._drain_events)
 
@@ -78,7 +80,7 @@ class AssistantSetup(tk.Tk):
         self.password = ttk.Entry(form, width=42, show="•")
         self.password.grid(row=1, column=1, sticky="ew", pady=4)
         form.columnconfigure(1, weight=1)
-        self.connect_btn = ttk.Button(app_box, text="تسجيل الجهاز والاتصال بالموقع", command=self.connect_app)
+        self.connect_btn = ttk.Button(app_box, text="تسجيل الجهاز والاتصال بالموقع", command=self.connect_app, state="disabled")
         self.connect_btn.pack(anchor="w", pady=(4, 0))
 
         self.log = tk.Text(root, height=11, wrap="word", state="disabled", font=("Consolas", 9))
@@ -160,6 +162,9 @@ class AssistantSetup(tk.Tk):
             self.write_log(f"تعذر إرسال الرابط: {exc}")
 
     def connect_app(self) -> None:
+        if not self.oauth_verified:
+            messagebox.showwarning(APP_NAME, "أكمل مصادقة Upwork والتحقق منها أولاً.")
+            return
         email = self.email.get().strip()
         password = self.password.get()
         if not email or not password:
@@ -218,11 +223,19 @@ class AssistantSetup(tk.Tk):
                     else:
                         self.status.set("لم تكتمل مصادقة Upwork.")
                         self.write_log("انتهت عملية OAuth دون نجاح. راجع الرسائل أعلاه.")
+                elif kind == "oauth_verified":
+                    self.oauth_verified = True
+                    self.connect_btn.configure(state="normal")
+                    self.status.set("تم التحقق من Upwork. أدخل حساب التطبيق لتسجيل الجهاز.")
+                    self.write_log(value)
                 elif kind == "connected":
                     self.connect_btn.configure(state="normal")
-                    self.status.set("تم تسجيل الجهاز. يمكنك الآن فتح الموقع والبحث.")
+                    self.status.set("الجهاز متصل وجاهز لاستقبال طلبات البحث.")
                     self.write_log(value)
-                    self.write_log("افتح موقع Upwork AI Assistant، وسجّل الدخول بالحساب نفسه.")
+                    self.write_log("افتح موقع Upwork AI Assistant وسجّل الدخول بالحساب نفسه. اترك هذا البرنامج مفتوحاً.")
+                    if not self.polling:
+                        self.polling = True
+                        threading.Thread(target=self._poll_worker, daemon=True).start()
                 elif kind == "error":
                     self.connect_btn.configure(state="normal")
                     self.oauth_btn.configure(state="normal")
@@ -247,7 +260,49 @@ class AssistantSetup(tk.Tk):
         except Exception as exc:
             self.events.put(("error", str(exc)))
 
+    def _poll_worker(self) -> None:
+        adapter = CodexMCPAdapter(timeout=120, cwd=Path.home())
+        headers = {"Authorization": f"Bearer {self.app_token}"}
+        self.events.put(("log", "الوكيل المحلي يعمل؛ ينتظر طلبات البحث التي ترسلها من الموقع."))
+        with httpx.Client(base_url=API_URL, timeout=30) as client:
+            while not self.stop_event.is_set():
+                try:
+                    client.post(f"/api/v1/agent-devices/{self.device_id}/heartbeat", headers=headers)
+                    response = client.post(f"/api/v1/agent-devices/{self.device_id}/jobs/next", headers=headers)
+                    response.raise_for_status()
+                    payload = response.json()
+                    job = payload[0] if isinstance(payload, list) and payload else None
+                    if not job:
+                        self.stop_event.wait(4)
+                        continue
+                    job_id = job.get("id")
+                    request = job.get("request_payload") or {}
+                    tool = request.get("tool")
+                    arguments = request.get("arguments")
+                    self.events.put(("log", f"استلام طلب بحث: {job_id}"))
+                    if tool != "find_jobs" or not isinstance(arguments, dict) or arguments.get("action") not in {"search", "smart_search"}:
+                        raise RuntimeError("تم رفض طلب لا يطابق عمليات البحث المسموح بها.")
+                    result = adapter.call(tool, arguments)
+                    if not result.ok:
+                        client.patch(f"/api/v1/agent-jobs/{job_id}", headers=headers,
+                                     json={"status": "failed", "error_message": (result.error or "MCP search failed")[:1000]}).raise_for_status()
+                        self.events.put(("log", "تعذر تنفيذ طلب البحث: " + result.error))
+                        continue
+                    import json
+                    try:
+                        data = json.loads(result.text)
+                    except ValueError:
+                        data = {"raw_text": result.text[:20000]}
+                    result_payload = {"results": data} if isinstance(data, list) else (data if isinstance(data, dict) else {"data": data})
+                    client.patch(f"/api/v1/agent-jobs/{job_id}", headers=headers,
+                                 json={"status": "completed", "result_payload": result_payload}).raise_for_status()
+                    self.events.put(("log", "اكتمل البحث وأُرسلت النتائج إلى مساحة المستخدم في الموقع."))
+                except Exception as exc:
+                    self.events.put(("log", "مشكلة اتصال/بحث: " + str(exc)))
+                    self.stop_event.wait(8)
+
     def destroy(self) -> None:
+        self.stop_event.set()
         if self.oauth_process and self.oauth_process.poll() is None:
             self.oauth_process.terminate()
         super().destroy()
