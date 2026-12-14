@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { createClient } from "@supabase/supabase-js";
 import "./styles.css";
 
 const initialFilters = {
@@ -10,8 +11,13 @@ const initialFilters = {
   contract_to_hire: "", sort_by: "newest"
 };
 const SAVED_SEARCHES_KEY = "upwork-ai-assistant.saved-searches.v1";
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabase = supabaseUrl && supabaseAnonKey
+  ? createClient(supabaseUrl, supabaseAnonKey)
+  : null;
 
-function readSavedSearches() {
+function readLocalSearches() {
   try {
     const value = JSON.parse(localStorage.getItem(SAVED_SEARCHES_KEY) || "[]");
     return Array.isArray(value) ? value.filter((item) => item && typeof item.name === "string" && item.filters) : [];
@@ -23,10 +29,16 @@ function readSavedSearches() {
 function App() {
   const [health, setHealth] = useState("checking");
   const [filters, setFilters] = useState(initialFilters);
-  const [savedSearches, setSavedSearches] = useState(readSavedSearches);
+  const [savedSearches, setSavedSearches] = useState(readLocalSearches);
   const [savedSearchName, setSavedSearchName] = useState("");
   const [sourceMessage, setSourceMessage] = useState("جارٍ التحقق من اتصال الخدمة...");
   const [loading, setLoading] = useState(false);
+  const [session, setSession] = useState(null);
+  const [authMode, setAuthMode] = useState("signin");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authMessage, setAuthMessage] = useState("");
 
   useEffect(() => {
     fetch("/api/health")
@@ -46,34 +58,126 @@ function App() {
       });
   }, []);
 
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let active = true;
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) setAuthMessage(error.message);
+      setSession(data?.session || null);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setAuthMessage("");
+    });
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || !session?.user) {
+      if (!supabase) setSavedSearches(readLocalSearches());
+      return;
+    }
+    let active = true;
+    supabase.from("saved_searches").select("id,name,filters,created_at,updated_at")
+      .order("updated_at", { ascending: false })
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setSourceMessage("تعذر تحميل عمليات البحث من قاعدة البيانات: " + error.message);
+          return;
+        }
+        setSavedSearches((data || []).map((row) => ({
+          id: row.id, name: row.name, filters: row.filters, savedAt: row.created_at
+        })));
+      });
+    return () => { active = false; };
+  }, [session?.user?.id]);
+
   function update(key, value) {
     setFilters((current) => ({ ...current, [key]: value }));
   }
 
-  function persistSavedSearches(next) {
-    setSavedSearches(next);
+  async function authenticate(event) {
+    event.preventDefault();
+    if (!supabase) return;
+    setAuthBusy(true);
+    setAuthMessage("");
     try {
-      localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
-    } catch {
-      setSourceMessage("تعذر حفظ عمليات البحث في هذا المتصفح.");
+      const result = authMode === "signup"
+        ? await supabase.auth.signUp({
+            email: authEmail.trim(),
+            password: authPassword,
+            options: { data: { preferred_language: "ar" } }
+          })
+        : await supabase.auth.signInWithPassword({
+            email: authEmail.trim(),
+            password: authPassword
+          });
+      if (result.error) throw result.error;
+      if (authMode === "signup" && !result.data.session) {
+        setAuthMessage("تم إنشاء طلب التسجيل. افحص بريدك الإلكتروني لتأكيد الحساب، ثم سجّل الدخول.");
+      } else {
+        setAuthMessage(authMode === "signup" ? "تم إنشاء الحساب وتسجيل الدخول." : "تم تسجيل الدخول.");
+      }
+      setAuthPassword("");
+    } catch (error) {
+      setAuthMessage(error.message || "تعذر إتمام عملية الحساب.");
+    } finally {
+      setAuthBusy(false);
     }
   }
 
-  function saveSearch() {
+  async function signOut() {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) setAuthMessage("تعذر تسجيل الخروج: " + error.message);
+    else {
+      setSavedSearches([]);
+      setAuthMessage("تم تسجيل الخروج.");
+    }
+  }
+
+  async function saveSearch() {
     const name = savedSearchName.trim();
     if (!name) {
       setSourceMessage("اكتب اسماً لعملية البحث قبل حفظها.");
       return;
     }
+    if (supabase && !session?.user) {
+      setSourceMessage("سجّل الدخول أولاً لحفظ عمليات البحث في حسابك.");
+      return;
+    }
+    if (supabase) {
+      const { data, error } = await supabase.from("saved_searches")
+        .insert({ user_id: session.user.id, name, filters: { ...filters } })
+        .select("id,name,filters,created_at").single();
+      if (error) {
+        setSourceMessage("تعذر حفظ البحث في الحساب: " + error.message);
+        return;
+      }
+      setSavedSearches((current) => [{
+        id: data.id, name: data.name, filters: data.filters, savedAt: data.created_at
+      }, ...current]);
+      setSavedSearchName("");
+      setSourceMessage("حُفظت عملية البحث في حسابك السحابي.");
+      return;
+    }
     const next = [...savedSearches, {
       id: globalThis.crypto?.randomUUID?.() || String(Date.now()),
-      name,
-      filters: { ...filters },
-      savedAt: new Date().toISOString()
+      name, filters: { ...filters }, savedAt: new Date().toISOString()
     }];
-    persistSavedSearches(next);
-    setSavedSearchName("");
-    setSourceMessage("حُفظت معايير البحث محلياً في هذا المتصفح. لم يتم حفظها على الخادم.");
+    setSavedSearches(next);
+    try {
+      localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
+      setSavedSearchName("");
+      setSourceMessage("حُفظت معايير البحث محلياً في هذا المتصفح. إعداد Supabase غير مكتمل.");
+    } catch {
+      setSourceMessage("تعذر حفظ عمليات البحث في هذا المتصفح.");
+    }
   }
 
   function loadSearch(item) {
@@ -81,8 +185,21 @@ function App() {
     setSourceMessage(`تم تحميل معايير البحث: ${item.name}. اضغط بحث لتنفيذها.`);
   }
 
-  function deleteSearch(id) {
-    persistSavedSearches(savedSearches.filter((item) => item.id !== id));
+  async function deleteSearch(id) {
+    if (supabase) {
+      if (!session?.user) return;
+      const { error } = await supabase.from("saved_searches")
+        .delete().eq("id", id).eq("user_id", session.user.id);
+      if (error) {
+        setSourceMessage("تعذر حذف عملية البحث: " + error.message);
+        return;
+      }
+      setSavedSearches((current) => current.filter((item) => item.id !== id));
+      return;
+    }
+    const next = savedSearches.filter((item) => item.id !== id);
+    setSavedSearches(next);
+    localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
   }
 
   async function search(event) {
@@ -136,6 +253,20 @@ function App() {
           <div className={`connection-pill ${health}`}><i></i>{health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"}</div>
         </header>
 
+        <section className="account-card" aria-label="حساب المستخدم">
+          <div className="account-heading"><div><strong>حساب المستخدم</strong><p>{!supabase ? "إعداد الاتصال بقاعدة الحسابات غير مكتمل." : session?.user ? `مسجل الدخول: ${session.user.email}` : "سجّل الدخول لمزامنة عمليات البحث بين أجهزتك."}</p></div>
+            {session?.user && <button type="button" className="text-button" onClick={signOut}>تسجيل الخروج</button>}
+          </div>
+          {!supabase ? <p className="account-hint">أضف VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY إلى ملف web/.env.local بعد تجهيز مشروع Supabase المخصص لهذا التطبيق. لا تستخدم Service Role Key في المتصفح.</p> :
+            !session?.user ? <form className="auth-form" onSubmit={authenticate}>
+              <input type="email" required autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني" />
+              <input type="password" required minLength="8" autoComplete={authMode === "signup" ? "new-password" : "current-password"} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="كلمة المرور (8 أحرف على الأقل)" aria-label="كلمة المرور" />
+              <button className="secondary-button" disabled={authBusy}>{authBusy ? "جارٍ التنفيذ..." : authMode === "signup" ? "إنشاء حساب" : "تسجيل الدخول"}</button>
+              <button type="button" className="text-button" onClick={() => { setAuthMode(authMode === "signup" ? "signin" : "signup"); setAuthMessage(""); }}>{authMode === "signup" ? "لديك حساب؟ تسجيل الدخول" : "مستخدم جديد؟ إنشاء حساب"}</button>
+            </form> : null}
+          {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
+        </section>
+
         <section className="intro-card">
           <div><span className="eyebrow light">مسار العمل</span><h2>من البحث عن وظيفة إلى تسليم عمل متقن</h2><p>ابحث، قيّم، قدّم، ثم نفّذ بالتعاون مع الذكاء الاصطناعي. قراراتك وموافقتك تبقيان أساس كل خطوة.</p></div>
           <div className="workflow"><span>01 <b>اكتشف</b></span><span>02 <b>حلّل</b></span><span>03 <b>قدّم</b></span><span>04 <b>أنجز</b></span></div>
@@ -170,7 +301,7 @@ function App() {
         </form>
 
         <section className="saved-searches">
-          <div className="saved-header"><div><h3>عمليات البحث المحفوظة</h3><p>تُحفظ محلياً في هذا المتصفح إلى حين تجهيز حسابات المستخدمين والمزامنة السحابية.</p></div></div>
+          <div className="saved-header"><div><h3>عمليات البحث المحفوظة</h3><p>{supabase ? session?.user ? "تُحفظ في حسابك السحابي وتخضع لعزل بيانات المستخدم." : "سجّل الدخول لحفظ عمليات البحث في حسابك." : "تُحفظ محلياً في هذا المتصفح فقط حتى إعداد Supabase."}</p></div></div>
           <div className="save-search-form">
             <input aria-label="اسم عملية البحث" value={savedSearchName} onChange={(e) => setSavedSearchName(e.target.value)} placeholder="اسم لعملية البحث الحالية" />
             <button type="button" className="secondary-button" onClick={saveSearch}>حفظ المعايير الحالية</button>

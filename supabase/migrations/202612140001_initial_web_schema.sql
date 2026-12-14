@@ -143,3 +143,21 @@ grant select, insert, update, delete on
     public.agent_devices,
     public.agent_sync_runs
 to authenticated;
+
+
+-- Keep updated_at current for saved-search edits.
+create or replace function public.set_saved_search_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+    new.updated_at = now();
+    return new;
+end;
+$$;
+
+drop trigger if exists saved_searches_set_updated_at on public.saved_searches;
+create trigger saved_searches_set_updated_at
+    before update on public.saved_searches
+    for each row execute procedure public.set_saved_search_updated_at();
