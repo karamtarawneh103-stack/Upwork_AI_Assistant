@@ -347,7 +347,7 @@ class ApiFoundationTests(unittest.TestCase):
 
     def test_ai_analysis_requires_provider_configuration(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.generate_text", side_effect=__import__("fastapi").HTTPException(
                  status_code=503,
                  detail={"code": "ai_provider_not_configured", "message": "not configured"},
@@ -362,7 +362,7 @@ class ApiFoundationTests(unittest.TestCase):
 
     def test_ai_proposal_draft_is_review_only_and_uses_user_facts(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.generate_text", return_value="English draft\\nArabic translation") as generate:
             response = self.client.post(
                 "/api/v1/ai/draft-proposal",
