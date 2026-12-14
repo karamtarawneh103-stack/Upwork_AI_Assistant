@@ -21,7 +21,12 @@ def generate_text(*, system_instruction: str, user_input: str, max_output_tokens
             status_code=503,
             detail={"code": "ai_provider_not_configured", "message": "Gemini API is not configured on the server. No paid provider fallback is used."},
         )
-    model = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip()
+    model = os.getenv("GEMINI_MODEL", "").strip()
+    if not model:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "ai_model_not_configured", "message": "Set an explicitly approved Gemini model in GEMINI_MODEL before enabling AI calls."},
+        )
     try:
         response = httpx.post(
             GEMINI_ENDPOINT,
