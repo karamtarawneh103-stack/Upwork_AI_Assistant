@@ -11,6 +11,7 @@ const initialFilters = {
   contract_to_hire: "", sort_by: "newest"
 };
 const SAVED_SEARCHES_KEY = "upwork-ai-assistant.saved-searches.v1";
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\\/$/, "");
 // Public browser credentials for this dedicated Upwork Supabase project.
 // Deployment environment variables can override these defaults.
 // Never place a service_role/secret key in this file or in browser code.
@@ -67,7 +68,7 @@ function App() {
   const [clientAnalysis, setClientAnalysis] = useState("");
 
   useEffect(() => {
-    fetch("/api/health")
+    fetch(`${API_BASE_URL}/api/health`)
       .then((response) => {
         if (!response.ok) throw new Error("تعذر الوصول إلى خدمة الموقع.");
         return response.json();
@@ -130,7 +131,7 @@ function App() {
 
   async function apiRequest(path, options = {}) {
     if (!session?.access_token) throw new Error("سجّل الدخول أولاً.");
-    const response = await fetch(path, {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -486,7 +487,7 @@ function App() {
       if (value !== "") params.set(key, value);
     });
     try {
-      const response = await fetch(`/api/v1/opportunities?${params.toString()}`);
+      const response = await fetch(`${API_BASE_URL}/api/v1/opportunities?${params.toString()}`);
       const result = await response.json();
       if (response.status === 503) {
         setSourceMessage(result.detail?.message || "مصدر الوظائف غير متاح.");
