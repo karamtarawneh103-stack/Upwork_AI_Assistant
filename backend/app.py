@@ -359,6 +359,168 @@ def finish_agent_sync(
 
 
 
+
+class ProjectCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=500)
+    description: str = Field(default="", max_length=30000)
+
+
+class ProjectTaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=500)
+    description: str = Field(default="", max_length=10000)
+    human_approval_required: bool = False
+    sort_order: int = Field(default=0, ge=0)
+
+
+class ProjectTaskUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    description: str | None = Field(default=None, max_length=10000)
+    status: str | None = Field(default=None, pattern="^(todo|in_progress|blocked|review|done)$")
+    human_approval_required: bool | None = None
+    approved: bool = False
+
+
+class ProposalCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=500)
+    cover_letter_en: str = Field(default="", max_length=15000)
+    cover_letter_ar: str = Field(default="", max_length=15000)
+
+
+class ProposalUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    cover_letter_en: str | None = Field(default=None, max_length=15000)
+    cover_letter_ar: str | None = Field(default=None, max_length=15000)
+    status: str | None = Field(default=None, pattern="^(draft|review|approved|withdrawn)$")
+
+
+@app.get("/api/v1/projects")
+def list_projects(
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    return _supabase_rest_request("GET", "projects", token, params={
+        "select": "id,title,description,status,opportunity_id,created_at,updated_at",
+        "user_id": f"eq.{claims['sub']}", "order": "updated_at.desc",
+    })
+
+
+@app.post("/api/v1/projects", status_code=201)
+def create_project(
+    payload: ProjectCreate,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    return _supabase_rest_request("POST", "projects", token,
+        params={"select": "id,title,description,status,created_at"},
+        json_body={"user_id": claims["sub"], "title": payload.title.strip(), "description": payload.description},
+        prefer="return=representation")
+
+
+@app.get("/api/v1/projects/{project_id}/tasks")
+def list_project_tasks(
+    project_id: str,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    return _supabase_rest_request("GET", "project_tasks", token, params={
+        "select": "id,project_id,title,description,status,human_approval_required,approved_at,sort_order,created_at,updated_at",
+        "project_id": f"eq.{project_id}", "user_id": f"eq.{claims['sub']}",
+        "order": "sort_order.asc,created_at.asc",
+    })
+
+
+@app.post("/api/v1/projects/{project_id}/tasks", status_code=201)
+def create_project_task(
+    project_id: str,
+    payload: ProjectTaskCreate,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    owned = _supabase_rest_request("GET", "projects", token, params={
+        "select": "id", "id": f"eq.{project_id}", "user_id": f"eq.{claims['sub']}", "limit": "1",
+    })
+    if not owned:
+        raise HTTPException(status_code=404, detail={"code": "project_not_found", "message": "Project not found for this account."})
+    return _supabase_rest_request("POST", "project_tasks", token,
+        params={"select": "id,project_id,title,description,status,human_approval_required,sort_order"},
+        json_body={
+            "user_id": claims["sub"], "project_id": project_id,
+            "title": payload.title.strip(), "description": payload.description,
+            "human_approval_required": payload.human_approval_required,
+            "sort_order": payload.sort_order,
+        }, prefer="return=representation")
+
+
+@app.patch("/api/v1/projects/{project_id}/tasks/{task_id}")
+def update_project_task(
+    project_id: str,
+    task_id: str,
+    payload: ProjectTaskUpdate,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    updates = payload.model_dump(exclude_unset=True, exclude={"approved"})
+    if payload.approved:
+        updates["approved_at"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+        updates["status"] = "done"
+    elif updates.get("status") == "done":
+        raise HTTPException(status_code=409, detail={"code": "human_approval_required", "message": "Use approved=true to confirm task completion explicitly."})
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one task update is required.")
+    return _supabase_rest_request("PATCH", "project_tasks", token, params={
+        "id": f"eq.{task_id}", "project_id": f"eq.{project_id}", "user_id": f"eq.{claims['sub']}",
+        "select": "id,project_id,title,description,status,human_approval_required,approved_at,updated_at",
+    }, json_body=updates, prefer="return=representation")
+
+
+@app.get("/api/v1/proposals")
+def list_proposals(
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    return _supabase_rest_request("GET", "proposals", token, params={
+        "select": "id,title,cover_letter_en,cover_letter_ar,status,opportunity_id,approved_at,submitted_at,created_at,updated_at",
+        "user_id": f"eq.{claims['sub']}", "order": "updated_at.desc",
+    })
+
+
+@app.post("/api/v1/proposals", status_code=201)
+def create_proposal(
+    payload: ProposalCreate,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    return _supabase_rest_request("POST", "proposals", token,
+        params={"select": "id,title,cover_letter_en,cover_letter_ar,status,created_at"},
+        json_body={
+            "user_id": claims["sub"], "title": payload.title.strip(),
+            "cover_letter_en": payload.cover_letter_en, "cover_letter_ar": payload.cover_letter_ar,
+            "status": "draft",
+        }, prefer="return=representation")
+
+
+@app.patch("/api/v1/proposals/{proposal_id}")
+def update_proposal(
+    proposal_id: str,
+    payload: ProposalUpdate,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    updates = payload.model_dump(exclude_unset=True)
+    if updates.get("status") == "approved":
+        from datetime import datetime, timezone
+        updates["approved_at"] = datetime.now(timezone.utc).isoformat()
+    if updates.get("status") == "withdrawn":
+        updates.pop("approved_at", None)
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one proposal update is required.")
+    return _supabase_rest_request("PATCH", "proposals", token, params={
+        "id": f"eq.{proposal_id}", "user_id": f"eq.{claims['sub']}",
+        "status": "not.eq.submitted",
+        "select": "id,title,cover_letter_en,cover_letter_ar,status,approved_at,updated_at",
+    }, json_body=updates, prefer="return=representation")
+
+
 class LocalOpportunityInput(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     description: str = Field(default="", max_length=30000)
