@@ -148,6 +148,7 @@ function App() {
       setProjects([]);
       setProposals([]);
       setLocalOpportunities([]);
+      setClients([]);
       setProjectTasks({});
       return;
     }
@@ -156,11 +157,13 @@ function App() {
         apiRequest("/api/v1/projects"),
         apiRequest("/api/v1/proposals"),
         apiRequest("/api/v1/profile"),
-        apiRequest("/api/v1/my-opportunities")
+        apiRequest("/api/v1/my-opportunities"),
+        apiRequest("/api/v1/clients")
       ]);
       setProjects(projectRows || []);
       setProposals(proposalRows || []);
-      setLocalOpportunities(opportunityRows || []);\n      setClients(clientRows || []);
+      setLocalOpportunities(opportunityRows || []);
+      setClients(clientRows || []);
       if (profileRow) setProfile({
         display_name: profileRow.display_name || "",
         experience_level: profileRow.experience_level || "",
