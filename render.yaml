@@ -23,9 +23,10 @@ services:
   - type: web
     runtime: static
     name: upwork-ai-assistant-web
+    rootDir: web
     autoDeploy: false
-    buildCommand: cd web && npm install && npm run build
-    staticPublishPath: web/dist
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
     envVars:
       - key: VITE_API_BASE_URL
         value: https://upwork-ai-assistant-api-pvoy.onrender.com
