@@ -439,22 +439,35 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"]["code"], "ai_provider_not_configured")
 
-    def test_ai_proposal_draft_is_review_only_and_uses_user_facts(self):
+    def test_ai_proposal_draft_uses_authenticated_profile_and_returns_separate_languages(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        profile_facts = "المهارات: Python\nالخبرة العملية المدخلة: 4 years"
+        generated = '{"draft_en":"English proposal","draft_ar":"مسودة عربية"}'
+        with patch("backend.app.verify_access_token", return_value=claims):
+            with patch("backend.app._verified_profile_facts", return_value=profile_facts):
+                with patch("backend.app.generate_text", return_value=generated) as generate:
+                    response = self.client.post(
+                        "/api/v1/ai/draft-proposal",
+                        headers={"Authorization": "Bearer user-token"},
+                        json={"title": "Python task", "description": "Build a script"},
+                    )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["submitted"], "false")
+        self.assertEqual(response.json()["draft_en"], "English proposal")
+        self.assertEqual(response.json()["draft_ar"], "مسودة عربية")
+        self.assertIn(profile_facts, generate.call_args.kwargs["user_input"])
+
+    def test_ai_proposal_requires_saved_professional_profile(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
         with patch("backend.app.verify_access_token", return_value=claims):
-            with patch("backend.app.generate_text", return_value="English draft\\nArabic translation") as generate:
+            with patch("backend.app._verified_profile_facts", return_value="ملف المستخدم موجود لكنه لا يحتوي حقائق مهنية مدخلة."):
                 response = self.client.post(
                     "/api/v1/ai/draft-proposal",
                     headers={"Authorization": "Bearer user-token"},
-                    json={
-                        "title": "Python task", "description": "Build a script",
-                        "user_supplied_profile_facts": "Python experience: 4 years",
-                    },
+                    json={"title": "Python task", "description": "Build a script"},
                 )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["submitted"], "false")
-        self.assertEqual(response.json()["draft_for_review"], "English draft\\nArabic translation")
-        self.assertIn("Python experience: 4 years", generate.call_args.kwargs["user_input"])
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["code"], "professional_profile_incomplete")
 
     def test_ai_analysis_requires_authentication(self):
         response = self.client.post(
