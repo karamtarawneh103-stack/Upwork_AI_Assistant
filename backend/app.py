@@ -105,8 +105,46 @@ def current_user(claims: dict[str, Any] = Depends(get_current_user)) -> dict[str
 
 
 @app.get("/api/v1/opportunities")
-def list_opportunities() -> dict:
-    """No live Upwork source is connected; never return sample or mock jobs."""
+def list_opportunities(
+    q: str | None = None,
+    payment_type: str | None = None,
+    experience_level: str | None = None,
+    min_budget: float | None = None,
+    max_budget: float | None = None,
+    skills: str | None = None,
+    posted_within_days: int | None = None,
+    project_duration: str | None = None,
+    hours_per_week: str | None = None,
+    client_country: str | None = None,
+    client_payment_verified: bool | None = None,
+    min_client_hire_rate: float | None = None,
+    min_client_spend: float | None = None,
+    max_proposals: int | None = None,
+    contract_to_hire: bool | None = None,
+    sort_by: str = "newest",
+    page: int = 1,
+    page_size: int = 25,
+) -> dict:
+    """Validate supported search parameters; no live source is connected yet."""
+    from fastapi import Query
+
+    # Keep the established search contract and reject malformed ranges/values.
+    if min_budget is not None and min_budget < 0 or max_budget is not None and max_budget < 0:
+        raise HTTPException(status_code=422, detail="budget values must be non-negative")
+    if min_budget is not None and max_budget is not None and min_budget > max_budget:
+        raise HTTPException(status_code=422, detail="min_budget cannot exceed max_budget")
+    if payment_type not in (None, "hourly", "fixed"):
+        raise HTTPException(status_code=422, detail="invalid payment_type")
+    if experience_level not in (None, "entry", "intermediate", "expert"):
+        raise HTTPException(status_code=422, detail="invalid experience_level")
+    if sort_by not in ("newest", "budget_high", "budget_low", "client_spend", "best_match"):
+        raise HTTPException(status_code=422, detail="invalid sort_by")
+    if posted_within_days is not None and not 1 <= posted_within_days <= 365:
+        raise HTTPException(status_code=422, detail="invalid posted_within_days")
+    if min_client_hire_rate is not None and not 0 <= min_client_hire_rate <= 100:
+        raise HTTPException(status_code=422, detail="invalid min_client_hire_rate")
+    if max_proposals is not None and max_proposals < 0 or page < 1 or not 1 <= page_size <= 100:
+        raise HTTPException(status_code=422, detail="invalid pagination or proposal limit")
     return _source_unavailable()
 
 
