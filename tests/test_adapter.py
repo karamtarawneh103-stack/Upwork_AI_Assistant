@@ -75,12 +75,12 @@ class AdapterSafetyTests(unittest.TestCase):
             self.assertEqual(result, str(exe))
     def test_codex_jsonl_parser_supports_direct_item_text_and_response_output(self):
         import json
-        payload = "\\n".join([
+        payload = "\n".join([
             json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "account list result"}}),
             json.dumps({"type": "turn.completed", "output_text": "completed"}),
         ])
         self.assertEqual(CodexMCPAdapter._last_assistant_text(payload),
-                         "account list result\\ncompleted")
+                         "account list result\ncompleted")
 
     def test_jsonl_diagnostics_report_structure_without_payload(self):
         import json
