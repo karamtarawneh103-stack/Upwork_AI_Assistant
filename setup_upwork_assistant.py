@@ -17,8 +17,8 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from mcp_adapter import CodexMCPAdapter
-from opportunity_core import PROFILE_FIELDS, OpportunityStore, evaluate_opportunity, load_profile, save_profile
+from mcp_adapter import AdapterResult, CodexMCPAdapter
+from opportunity_core import PROFILE_FIELDS, OpportunityStore, classify_job_source, evaluate_opportunity, load_profile, save_profile
 from job_search import JobReadError, JobSearchSession, decode_mcp_response, extract_job_page
 
 APP_DIR = Path(__file__).resolve().parent
@@ -56,7 +56,7 @@ TEXT = {
         "reports_hint": "Export this local workspace snapshot as HTML or CSV. PDF uses Google Chrome if installed.",
         "export_html": "Export HTML", "export_csv": "Export CSV", "export_pdf": "Export PDF",
         "check": "Check Codex & MCP", "open_upwork": "Open Upwork in Chrome", "status": "Ready",
-        "fit": "Fit", "sample": "Sample listing", "local": "Local only", "read_live": "Read from MCP",
+        "fit": "Fit", "local": "Local only", "read_live": "Read from MCP",
         "mcp_result": "MCP result", "empty": "No saved drafts yet.", "direction": "LTR",
     },
     "ar": {
@@ -78,7 +78,7 @@ TEXT = {
         "reports_hint": "صدّر ملخص مساحة العمل كـ HTML أو CSV. يتطلب PDF توفر Google Chrome.",
         "export_html": "تصدير HTML", "export_csv": "تصدير CSV", "export_pdf": "تصدير PDF",
         "check": "فحص Codex وMCP", "open_upwork": "فتح Upwork في Chrome", "status": "جاهز",
-        "fit": "التوافق", "sample": "وظيفة نموذجية", "local": "محلي فقط", "read_live": "قراءة عبر MCP",
+        "fit": "التوافق", "local": "محلي فقط", "read_live": "قراءة عبر MCP",
         "mcp_result": "نتيجة MCP", "empty": "لا توجد مسودات محفوظة بعد.", "direction": "RTL",
     },
 }
@@ -108,6 +108,7 @@ class UpworkStudio:
         self.job_task_active = False
         self.job_task_label = ""
         self.job_task_success = None
+        self.job_task_error = None
         self.job_pending_session: JobSearchSession | None = None
         self.job_pending_cursor: str | None = None
         self._poll_after_id = None
@@ -353,9 +354,16 @@ class UpworkStudio:
                                   lambda result: self._accept_job_page(result, new_search))
 
     def _start_job_operation(self, label, work, on_success):
+        if self.job_task_active:
+            self.status_var.set("Another operation is already running. Wait for it or cancel it.")
+            return False
         self.job_task_id += 1; task_id = self.job_task_id
         self.job_cancel_event = threading.Event(); self.job_task_active = True
-        self.job_task_label = label; self.job_task_success = on_success
+        self.job_task_label = label
+        self.job_task_success = on_success
+        # Generic page operations have callbacks that render explicit unavailable states.
+        # Job-search callbacks are excluded because their payload parsers require success.
+        self.job_task_error = on_success if self.page != "jobs" else None
         self._set_job_operation(label, True)
         def run():
             try: result = work(self.job_cancel_event)
@@ -365,6 +373,7 @@ class UpworkStudio:
             self.job_task_queue.put((task_id, result))
         threading.Thread(target=run, name="upwork-read", daemon=True).start()
         self._poll_after_id = self.root.after(100, self._poll_job_operation)
+        return True
 
     def _set_job_operation(self, label, active):
         try:
@@ -392,7 +401,11 @@ class UpworkStudio:
             return
         if task_id != self.job_task_id: return
         callback = self.job_task_success
-        self.job_task_active = False; self.job_cancel_event = None; self.job_task_success = None
+        error_callback = self.job_task_error
+        self.job_task_active = False
+        self.job_cancel_event = None
+        self.job_task_success = None
+        self.job_task_error = None
         self._set_job_operation("Idle", False)
         if result.cancelled:
             if self.page == "jobs" and hasattr(self, "jobs_connection_var"):
@@ -404,10 +417,14 @@ class UpworkStudio:
                 self.jobs_connection_var.set("Upwork read unavailable · " + error)
                 self.jobs_operation_var.set("Read failed")
             self.status_var.set("Upwork MCP read failed")
-            logging.error("Upwork MCP read failed: %s", error)
+            logging.error("Background operation failed: %s", error)
+            if error_callback:
+                try:
+                    error_callback(result)
+                except Exception:
+                    logging.exception("Could not render background operation error")
             self._render_job_page_state()
         else:
-            self.last_successful_read = datetime.now().astimezone().isoformat(timespec="seconds")
             try: callback(result)
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"
@@ -422,6 +439,7 @@ class UpworkStudio:
         session = self.job_pending_session
         if session is None: raise JobReadError("Search session ended before the response arrived.")
         stored = session.add_page(page, self.job_pending_cursor)
+        self.last_successful_read = datetime.now().astimezone().isoformat(timespec="seconds")
         if new_search:
             self.job_search = session
             self.job_search_key = self.job_pending_key
@@ -464,8 +482,8 @@ class UpworkStudio:
         if not hasattr(self, "jobs_results") or not self.jobs_results.winfo_exists(): return
         for widget in self.jobs_results.winfo_children(): widget.destroy()
         for job in self.live_jobs:
-            title = job.get("title") or job.get("job_title") or "Untitled job"
-            description = job.get("description_snippet") or "Description is available when details are opened."
+            title = job.get("title") or job.get("job_title") or "Title unavailable"
+            description = job.get("description_snippet") or "Description unavailable in the search response."
             item = tk.Frame(self.jobs_results, bg="white", highlightbackground="#e0e7f0", highlightthickness=1)
             item.pack(fill="x", pady=5)
             tk.Label(item, text=title, bg="white", fg="#172b45", font=("Segoe UI", 11, "bold"), anchor="w").pack(fill="x", padx=12, pady=(9, 2))
@@ -490,12 +508,13 @@ class UpworkStudio:
 
     def _render_full_job_details(self, result, summary, generation):
         full = decode_mcp_response(result.text)
+        self.last_successful_read = datetime.now().astimezone().isoformat(timespec="seconds")
         if self.page != "jobs" or generation != self.job_ui_generation:
             summary["_full_response"] = full
             return
         self.clear_content()
         tk.Button(self.content, text="← Back to live results", command=lambda: self.show_page("jobs"), bg="#e6edf7", relief="flat", padx=12, pady=7).pack(anchor="w", pady=(0, 8))
-        tk.Label(self.content, text=summary.get("title") or summary.get("job_title") or "Upwork job", bg="#f3f6fb", fg="#142943", font=("Segoe UI", 18, "bold"), wraplength=900).pack(anchor="w")
+        tk.Label(self.content, text=summary.get("title") or summary.get("job_title") or "Title unavailable", bg="#f3f6fb", fg="#142943", font=("Segoe UI", 18, "bold"), wraplength=900).pack(anchor="w")
         tk.Label(self.content, text=f"Upwork direct · fetched {self.last_successful_read}", bg="#f3f6fb", fg="#17835e", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=5)
         outer = tk.Frame(self.content, bg="white", padx=12, pady=10); outer.pack(fill="both", expand=True)
         box = tk.Text(outer, wrap="word", font=("Segoe UI", 10), relief="flat", padx=10, pady=8); box.pack(fill="both", expand=True)
@@ -530,34 +549,60 @@ class UpworkStudio:
         title = self.field_job_title.get("1.0", "end").strip()
         desc = self.field_job_desc.get("1.0", "end").strip()
         skills = self.field_skills.get("1.0", "end").strip()
-        if title or desc or skills:
-            self.status_var.set("Drafting with Codex…")
-            self.root.update_idletasks()
-            source = json.dumps({"job_title": title, "client_needs": desc, "freelancer_experience": skills}, ensure_ascii=False)
-            result = self.adapter.text_task(
+        if not any((title, desc, skills)):
+            self.status_var.set("Enter actual job details and verified experience before drafting.")
+            return
+        source = json.dumps({"job_title": title, "client_needs": desc,
+                             "freelancer_experience": skills}, ensure_ascii=False)
+        self.status_var.set("Drafting with Codex…")
+        target = self.proposal_text
+        self._start_job_operation(
+            "Generating proposal draft…",
+            lambda cancel: self.adapter.text_task(
                 "Write a concise, professional English Upwork proposal using only facts in the source data. "
                 "Do not invent credentials, years, results, promises, or portfolio examples. Address the client needs, "
-                "suggest a practical next step, and return only the proposal draft.", source)
-            if result.ok:
-                self.proposal_text.delete("1.0", "end"); self.proposal_text.insert("1.0", result.text)
-                self.status_var.set("AI proposal draft ready; saved locally only when you choose Save")
+                "suggest a practical next step, and return only the proposal draft.", source, cancel_event=cancel),
+            lambda result: self._accept_proposal_draft(result, target))
+
+    def _accept_proposal_draft(self, result, target):
+        if not result.ok or not result.text.strip():
+            self.status_var.set("Proposal generation unavailable; no fallback text was inserted.")
+            messagebox.showwarning("Proposal draft", result.error or "Codex returned no draft.")
+            return
+        try:
+            if not target.winfo_exists():
                 return
-        draft = (f"Hello,\n\nI’m interested in your {title or 'project'}. Based on your requirements, "
-                 f"I can help deliver a clear, reliable result. My relevant experience includes {skills or '[add relevant experience]'}.\n\n"
-                 f"For your project, I would first clarify the priorities, then share a concise plan and milestones. "
-                 f"{('I understand that you need: ' + desc[:300]) if desc else 'I would be glad to learn more about your priorities.'}\n\n"
-                 "Would you be open to a short conversation about the next steps?\n\nBest regards")
-        self.proposal_text.delete("1.0", "end"); self.proposal_text.insert("1.0", draft)
-        self.status_var.set("Codex unavailable; created a local template draft")
+            target.delete("1.0", "end")
+            target.insert("1.0", result.text.strip())
+            self.status_var.set("AI proposal draft ready; save locally only after review.")
+        except tk.TclError:
+            return
 
     def translate_proposal(self):
         source = self.proposal_text.get("1.0", "end").strip()
-        if not source: return
-        result = self.adapter.text_task("Translate the source text into clear Modern Standard Arabic. Preserve meaning and tone.", source)
-        if result.ok:
-            self.proposal_text.insert("end", "\n\n--- Arabic draft ---\n" + result.text)
-        else:
-            messagebox.showinfo("Translation", "Codex translation is unavailable. The English draft remains local and unchanged.\n\n" + result.error[:800])
+        if not source:
+            self.status_var.set("There is no proposal text to translate.")
+            return
+        target = self.proposal_text
+        self._start_job_operation(
+            "Translating proposal…",
+            lambda cancel: self.adapter.text_task(
+                "Translate the source text into clear Modern Standard Arabic. Preserve meaning and tone.", source,
+                cancel_event=cancel),
+            lambda result: self._append_translation(target, result, "Proposal"))
+
+    def _append_translation(self, widget, result, label):
+        try:
+            if not widget.winfo_exists():
+                return
+            if result.ok and result.text.strip():
+                widget.insert("end", "\n\n--- Arabic draft ---\n" + result.text.strip())
+                self.status_var.set(f"{label} translated; original text preserved.")
+            else:
+                self.status_var.set(f"{label} translation unavailable; original text preserved.")
+                messagebox.showinfo("Translation", result.error or "No translation was returned.")
+        except tk.TclError:
+            return
 
     def save_proposal(self):
         self.drafts.append({"created": datetime.now().isoformat(timespec="seconds"), "title": self.field_job_title.get("1.0", "end").strip(), "text": self.proposal_text.get("1.0", "end").strip()})
@@ -566,25 +611,56 @@ class UpworkStudio:
 
     def page_messages(self):
         self.card(self.content, self.t("message_title"), self.t("message_hint"))
-        tk.Label(self.content, text="Reply draft / مسودة الرد", bg="#f3f6fb", fg="#435974",
+        tk.Label(self.content, text="Paste actual client message / ألصق رسالة العميل الفعلية", bg="#f3f6fb", fg="#435974",
                  font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 4))
         self.reply_text = tk.Text(self.content, height=5, wrap="word", font=("Segoe UI", 10), relief="flat", padx=10, pady=8)
         self.reply_text.pack(fill="x")
         row = tk.Frame(self.content, bg="#f3f6fb"); row.pack(fill="x", pady=7)
-        tk.Button(row, text="Suggest reply / اقتراح رد", command=self.suggest_reply, bg="#e6edf7", fg="#263d5a", relief="flat", padx=12, pady=8).pack(side="left", padx=(0, 8))
+        tk.Button(row, text="Generate reply / إنشاء رد", command=self.suggest_reply, bg="#e6edf7", fg="#263d5a", relief="flat", padx=12, pady=8).pack(side="left", padx=(0, 8))
         tk.Button(row, text="Translate to Arabic / ترجمة", command=self.translate_reply, bg="#e6edf7", fg="#263d5a", relief="flat", padx=12, pady=8).pack(side="left")
         self.read_panel("get_messages", {"action": "list_rooms", "params": {"limit": 10}})
 
     def suggest_reply(self):
-        self.reply_text.delete("1.0", "end")
-        self.reply_text.insert("1.0", "Hello, thank you for the update. I understand the next steps and will review the details carefully. Please share any priorities or timing you would like me to keep in mind.")
+        source = self.reply_text.get("1.0", "end").strip()
+        if not source:
+            self.status_var.set("Paste the actual client message into the reply box before requesting a suggestion.")
+            return
+        target = self.reply_text
+        self._start_job_operation(
+            "Drafting a reply from the supplied client message…",
+            lambda cancel: self.adapter.text_task(
+                "Draft a concise, professional English reply to the client's message below. "
+                "Use only information in the message; do not invent commitments, facts, or project status. "
+                "Return only the reply draft.", source, cancel_event=cancel),
+            lambda result: self._replace_reply_draft(result, target))
+
+    def _replace_reply_draft(self, result, target):
+        try:
+            if not target.winfo_exists():
+                return
+            if result.ok and result.text.strip():
+                target.delete("1.0", "end")
+                target.insert("1.0", result.text.strip())
+                self.status_var.set("Reply draft generated from the supplied message.")
+            else:
+                self.status_var.set("Reply suggestion unavailable; supplied text was preserved.")
+                messagebox.showinfo("Reply suggestion", result.error or "No reply was returned.")
+        except tk.TclError:
+            return
 
     def translate_reply(self):
         source = self.reply_text.get("1.0", "end").strip()
-        if not source: return
-        result = self.adapter.text_task("Translate the source text into clear Modern Standard Arabic. Preserve meaning and tone.", source)
-        if result.ok: self.reply_text.insert("end", "\n\n--- Arabic draft ---\n" + result.text)
-        else: messagebox.showinfo("Translation", "Codex translation is unavailable.\n\n" + result.error[:800])
+        if not source:
+            self.status_var.set("There is no reply text to translate.")
+            return
+        target = self.reply_text
+        self._start_job_operation(
+            "Translating reply…",
+            lambda cancel: self.adapter.text_task(
+                "Translate the source text into clear Modern Standard Arabic. Preserve meaning and tone.", source,
+                cancel_event=cancel),
+            lambda result: self._append_translation(target, result, "Reply"))
+
     def page_contracts(self):
         self.card(self.content, self.t("contracts"), self.t("contracts_hint"))
         self.read_panel("list_contracts", {"action": "search", "params": {"limit": 25}})
@@ -616,7 +692,7 @@ class UpworkStudio:
             self.profile_widgets[key] = box
         row = tk.Frame(self.content, bg="#f3f6fb"); row.pack(fill="x", pady=5)
         actions = [("Save local draft", self.save_profile_notes), ("Preview EN / AR", self.preview_profile),
-                   ("AI suggestions", self.suggest_profile), ("Compare with Upwork", self.compare_profile), ("Backup JSON", self.export_profile_backup)]
+                   ("AI suggestions", self.suggest_profile), ("Read Upwork profile", self.compare_profile), ("Backup JSON", self.export_profile_backup)]
         for label, action in actions: tk.Button(row, text=label, command=action, bg="#e6edf7", relief="flat", padx=7, pady=5).pack(side="left", padx=2)
 
     def save_profile_notes(self):
@@ -636,19 +712,56 @@ class UpworkStudio:
         english = tk.Text(win, height=12, wrap="word"); english.pack(fill="both", expand=True, padx=12); english.insert("1.0", source)
         tk.Label(win, text="Arabic translation preview", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
         arabic = tk.Text(win, height=12, wrap="word"); arabic.pack(fill="both", expand=True, padx=12)
-        result = self.adapter.text_task("Translate this profile draft into clear Modern Standard Arabic. Preserve every fact, qualification, name, and uncertainty. Do not add or infer information.", source)
-        arabic.insert("1.0", result.text if result.ok else "Arabic translation unavailable. The English source draft is shown above and remains unchanged.\n" + result.error[:500])
+        self._start_job_operation(
+            "Translating profile preview…",
+            lambda cancel: self.adapter.text_task(
+                "Translate this profile draft into clear Modern Standard Arabic. Preserve every fact, qualification, name, and uncertainty. Do not add or infer information.", source,
+                cancel_event=cancel),
+            lambda result: self._set_profile_translation(arabic, result))
+
+    def _set_profile_translation(self, widget, result):
+        try:
+            if not widget.winfo_exists():
+                return
+            if result.ok and result.text.strip():
+                widget.insert("1.0", result.text.strip())
+            else:
+                widget.insert("1.0", "Arabic translation unavailable. The English source remains unchanged.\n" + (result.error or "No translation returned.")[:500])
+        except tk.TclError:
+            return
 
     def suggest_profile(self):
         self.save_profile_notes()
-        result = self.adapter.text_task("Suggest truthful profile improvements using only facts explicitly supplied. Flag missing evidence; do not invent credentials, jobs, or results.", json.dumps(self.profile_data, ensure_ascii=False))
-        messagebox.showinfo("Suggestions", result.text if result.ok else "AI unavailable: " + result.error[:500])
+        if not any(self.profile_data.values()):
+            self.status_var.set("No local profile information is available for AI suggestions.")
+            return
+        source = json.dumps(self.profile_data, ensure_ascii=False)
+        self._start_job_operation(
+            "Reviewing profile draft…",
+            lambda cancel: self.adapter.text_task(
+                "Suggest truthful profile improvements using only facts explicitly supplied. Flag missing evidence; do not invent credentials, jobs, or results.", source,
+                cancel_event=cancel),
+            lambda result: self._show_profile_suggestions(result))
+
+    def _show_profile_suggestions(self, result):
+        messagebox.showinfo("Suggestions", result.text if result.ok else "AI unavailable: " + (result.error or "No result.")[:500])
 
     def compare_profile(self):
         self.profile_read_box = tk.Text(self.content, height=9, wrap="word", font=("Consolas", 9), relief="flat")
         self.profile_read_box.pack(fill="both", expand=True)
-        result = self.adapter.call("get_profile", {"action": "get"})
-        self.profile_read_box.insert("1.0", result.text if result.ok else "Upwork profile unavailable through MCP: " + result.error)
+        target = self.profile_read_box
+        self._start_job_operation(
+            "Reading Upwork profile…",
+            lambda cancel: self.adapter.call("get_profile", {"action": "get"}, cancel_event=cancel),
+            lambda result: self._finish_profile_comparison(target, result))
+
+    def _finish_profile_comparison(self, widget, result):
+        try:
+            if not widget.winfo_exists():
+                return
+            widget.insert("1.0", result.text if result.ok else "Upwork profile unavailable through MCP: " + (result.error or "No result."))
+        except tk.TclError:
+            return
 
     def export_profile_backup(self):
         self.save_profile_notes()
@@ -678,24 +791,25 @@ class UpworkStudio:
         tk.Button(self.content, text="Evaluate", command=self.run_evaluation, bg="#3168d5", fg="white", relief="flat", padx=12, pady=7).pack(anchor="w")
         tk.Label(self.content, text="Document a real result for learning (requires a source reference)", bg="#f3f6fb", anchor="w").pack(anchor="w", pady=(8, 2))
         self.learning_input = tk.Text(self.content, height=5, wrap="word", font=("Consolas", 9)); self.learning_input.pack(fill="x")
-        self.learning_input.insert("1.0", '{"job_id":"", "outcome":"", "source_reference":"", "actual_hours":null, "actual_cost":null, "actual_profit":null}')
+        tk.Label(self.content, text="Enter a real outcome record as JSON. Required: job_id, outcome, source_reference.", bg="#f3f6fb", anchor="w").pack(anchor="w", pady=(2, 4))
         tk.Button(self.content, text="Record documented outcome", command=self.record_learning_outcome, bg="#e6edf7", relief="flat", padx=10, pady=6).pack(anchor="w", pady=4)
 
     def run_evaluation(self):
         try:
             job = json.loads(self.eval_input.get("1.0", "end"))
             if not isinstance(job, dict): raise ValueError("Expected one job object")
-            source = str(job.get("source", "")).lower()
-            if source in {"sample", "demo", "mock", "seed", "fixture"}:
-                raise ValueError("Sample/demo data cannot be evaluated in the production app.")
-            job_id = job.get("id") or job.get("job_id")
-            if not job_id and source not in {"local", "user"}:
-                raise ValueError("Use a live Upwork job ID, or explicitly mark user-entered data with source='local'.")
+            known_live_ids = {
+                str(item.get("id") or item.get("job_id"))
+                for item in self.loaded_upwork_jobs()
+                if item.get("id") is not None or item.get("job_id") is not None
+            }
+            record_source, job_id = classify_job_source(job, known_live_ids)
             decision = evaluate_opportunity(job, self.team_data)
-            record_id = str(job_id or f"local:{datetime.now().isoformat(timespec='seconds')}")
-            decision["new_record"] = self.opportunity_store.record(record_id, {"source": "upwork_live" if job_id else "user_local", "evaluation": decision})
+            record_id = job_id or f"local:{datetime.now().isoformat(timespec='seconds')}"
+            decision["new_record"] = self.opportunity_store.record(
+                record_id, {"source": record_source, "evaluation": decision})
             self.eval_output.delete("1.0", "end"); self.eval_output.insert("1.0", json.dumps(decision, ensure_ascii=False, indent=2))
-        except (json.JSONDecodeError, TypeError) as exc: messagebox.showerror("Evaluation", str(exc))
+        except (json.JSONDecodeError, TypeError, ValueError) as exc: messagebox.showerror("Evaluation", str(exc))
 
     def record_learning_outcome(self):
         try:
@@ -718,13 +832,26 @@ class UpworkStudio:
         setattr(self, "read_result", box)
 
     def read_tool(self, tool, args):
-        self.status_var.set("Contacting Codex CLI…")
-        self.root.update_idletasks()
-        result = self.adapter.call(tool, args)
-        self.read_result.delete("1.0", "end")
-        self.read_result.insert("1.0", result.text if result.ok else (result.error or result.text))
-        self.status_var.set("Read completed" if result.ok else "MCP read unavailable; see details")
-        logging.info("Read-only MCP call %s result=%s", tool, "ok" if result.ok else "error")
+        if self.job_task_active:
+            self.status_var.set("Another read is already running. Wait for it or cancel it.")
+            return
+        target = self.read_result
+        self.status_var.set("Contacting Upwork MCP…")
+        self._start_job_operation(
+            f"Reading {tool}…",
+            lambda cancel: self.adapter.call(tool, args, cancel_event=cancel),
+            lambda result: self._finish_read_tool(tool, target, result))
+
+    def _finish_read_tool(self, tool, target, result):
+        try:
+            if not target.winfo_exists():
+                return
+            target.delete("1.0", "end")
+            target.insert("1.0", result.text if result.ok else (result.error or result.text or "Upwork data unavailable."))
+            self.status_var.set("Read completed" if result.ok else "Upwork MCP read unavailable; see details")
+            logging.info("Read-only MCP call %s result=%s", tool, "ok" if result.ok else "error")
+        except tk.TclError:
+            return
 
     def page_reports(self):
         self.card(self.content, self.t("reports"), self.t("reports_hint"))
@@ -737,10 +864,28 @@ class UpworkStudio:
         self.report_status.insert("end", f"{self.t('connected')}: Not checked\n")
 
     def check_connection(self):
-        status = self.adapter.health_check()
-        self.report_status.delete("1.0", "end"); self.report_status.insert("end", json.dumps(status, ensure_ascii=False, indent=2))
-        self.status_var.set(f"Codex: {status.get('codex') or 'unavailable'} | MCP: {status.get('mcp')}")
-        logging.info("Codex health check codex=%s mcp=%s", status.get("codex"), status.get("mcp"))
+        target = self.report_status
+        self.status_var.set("Checking Codex CLI and Upwork MCP…")
+        def work(_cancel):
+            status = self.adapter.health_check()
+            connected = bool(status.get("ok")) and status.get("mcp") == "configured"
+            return AdapterResult(connected, text=json.dumps(status, ensure_ascii=False, indent=2),
+                                 error="" if connected else status.get("message", "Codex or Upwork MCP is unavailable."))
+        self._start_job_operation(
+            "Checking Codex and Upwork MCP…",
+            work,
+            lambda result: self._finish_connection_check(target, result))
+
+    def _finish_connection_check(self, widget, result):
+        try:
+            if not widget.winfo_exists():
+                return
+            widget.delete("1.0", "end")
+            widget.insert("1.0", result.text or result.error or "Connection status unavailable.")
+            self.status_var.set("Connection check completed" if result.ok else "Codex or Upwork MCP unavailable; see details.")
+            logging.info("Codex/MCP health check completed ok=%s", result.ok)
+        except tk.TclError:
+            return
 
     def snapshot(self):
         jobs = self.loaded_upwork_jobs()

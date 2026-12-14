@@ -25,6 +25,25 @@ def save_profile(path: Path, value: dict[str, Any]) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+
+
+def classify_job_source(job: dict[str, Any], known_live_ids: set[str]) -> tuple[str, str | None]:
+    """Accept a live ID only when it was fetched in this app session."""
+    if not isinstance(job, dict):
+        raise ValueError("Expected one job object")
+    source = str(job.get("source", "")).strip().casefold()
+    if source in {"sample", "demo", "mock", "seed", "fixture"}:
+        raise ValueError("Sample/demo data cannot be evaluated in the production app.")
+    job_id = job.get("id") or job.get("job_id")
+    if job_id is not None:
+        key = str(job_id)
+        if key not in known_live_ids:
+            raise ValueError("This job ID was not fetched by live Upwork search in the current session.")
+        return "upwork_live", key
+    if source in {"local", "user"}:
+        return "user_local", None
+    raise ValueError("Use a verified live search result or explicitly mark user-entered data with source='local'.")
+
 def evaluate_opportunity(job: dict[str, Any], team: list[dict[str, Any]], costs: dict[str, float] | None = None) -> dict[str, Any]:
     """Conservative deterministic gate. Missing evidence never counts as coverage."""
     costs = costs or {}
@@ -34,14 +53,21 @@ def evaluate_opportunity(job: dict[str, Any], team: list[dict[str, Any]], costs:
     for member in available:
         for skill in member.get("skills", []):
             name = skill.get("name", "") if isinstance(skill, dict) else str(skill)
-            if name and (not isinstance(skill, dict) or skill.get("status") == "proven"):
+            if name and isinstance(skill, dict) and skill.get("status") == "proven":
                 covered.add(name.casefold())
     gaps = sorted(required - covered)
     budget = job.get("budget")
     if isinstance(job.get("execution_cost"), (int, float)):
         cost = float(job["execution_cost"])
-    elif costs:
-        cost = sum(float(costs.get(m.get("id", ""), 0) or 0) for m in available)
+    elif costs and available:
+        member_ids = [m.get("id") for m in available]
+        # Never treat a missing member cost as zero; incomplete cost inputs
+        # make profit unavailable rather than artificially optimistic.
+        if all(member_id is not None and isinstance(costs.get(member_id), (int, float))
+               and costs.get(member_id) >= 0 for member_id in member_ids):
+            cost = sum(float(costs[member_id]) for member_id in member_ids)
+        else:
+            cost = None
     else:
         cost = None
     platform_fee = float(job["platform_fee"]) if isinstance(job.get("platform_fee"), (int, float)) else None
@@ -84,9 +110,13 @@ class OpportunityStore:
 
     def record_outcome(self, event: dict[str, Any]) -> None:
         """Persist a user-attested real outcome; reject events without provenance."""
-        if not event.get("source_reference") or not event.get("outcome"):
-            raise ValueError("A documented source_reference and outcome are required")
-        event = {**event, "recorded_at": datetime.now(timezone.utc).isoformat(), "verified_source": True}
+        if not isinstance(event, dict):
+            raise ValueError("A learning outcome must be a JSON object")
+        if not event.get("job_id") or not event.get("source_reference") or not event.get("outcome"):
+            raise ValueError("A job_id, documented source_reference, and outcome are required")
+        # A user-provided reference is provenance metadata, not independent verification.
+        event = {**event, "recorded_at": datetime.now(timezone.utc).isoformat(),
+                 "user_attested": True, "verified_source": False}
         self.data["learning_events"].append(event)
         self.save()
 
