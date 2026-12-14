@@ -1,0 +1,40 @@
+# Render Blueprint prepared for the user's existing Render workspace.
+# Do not deploy this Blueprint until the user explicitly connects the Render account.
+# Both services use free plans and autoDeploy is disabled.
+services:
+  - type: web
+    name: upwork-ai-assistant-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    autoDeploy: false
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SUPABASE_URL
+        value: https://vwuzyxwmgrfwrdrwmirn.supabase.co
+      - key: SUPABASE_PUBLISHABLE_KEY
+        value: sb_publishable_lhGPUo9uBXmp3X1aak8mqg_MsGhjMkz
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://upwork-ai-assistant-web.onrender.com
+
+  - type: web
+    runtime: static
+    name: upwork-ai-assistant-web
+    autoDeploy: false
+    buildCommand: cd web && npm install && npm run build
+    staticPublishPath: web/dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://upwork-ai-assistant-api.onrender.com
+      - key: VITE_SUPABASE_URL
+        value: https://vwuzyxwmgrfwrdrwmirn.supabase.co
+      - key: VITE_SUPABASE_ANON_KEY
+        value: sb_publishable_lhGPUo9uBXmp3X1aak8mqg_MsGhjMkz
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
