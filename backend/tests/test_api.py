@@ -183,7 +183,7 @@ class ApiFoundationTests(unittest.TestCase):
         device_response.json.return_value = [{"id": "device-1"}]
         insert_response = Mock(status_code=201, content=b'[{"id":"job-next"}]')
         insert_response.json.return_value = [{"id": "job-next"}]
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch("backend.app.httpx.request", side_effect=[device_response, insert_response]) as request:
             response = self.client.post(
                 "/api/v1/agent-jobs",
