@@ -10,7 +10,7 @@
 6. In another terminal, from the repository root install Python dependencies with `python -m pip install -r requirements.txt`.
 7. Start the API with `uvicorn backend.app:app --reload`.
 
-The Vite development server proxies `/api` to the local API on port 8000.
+The Vite development server proxies `/api` to the local API on port 8000. Set the server-side `SUPABASE_URL` environment variable to the dedicated Upwork Supabase project URL when running/deploying the API; never use a browser publishable key as a server secret.
 
 ## Authentication and saved searches
 
@@ -22,4 +22,4 @@ If the public Supabase configuration is deliberately removed, saved searches rem
 
 This is an early web foundation, not a production-ready integration. The API health endpoint works independently. The opportunities endpoint deliberately returns an explicit unavailable response until a permitted, authenticated source/provider is implemented. No demo, sample, mock, or seeded jobs are included.
 
-Supabase project configuration is now wired to the dedicated live project and the database migration has been applied. The frontend build/CI does not perform live account registration or multi-user RLS acceptance tests; those still require a browser-level test. Email confirmation behavior depends on the Supabase project's Auth settings.
+Supabase project configuration is wired to the dedicated live project and its database migration is applied. The API now exposes a protected `/api/v1/me` endpoint that validates Supabase asymmetric access tokens against the project's JWKS, issuer, audience, and expiry. Configure server-side `SUPABASE_URL` before using protected API routes. Automated tests cover missing-token handling and the verified-identity response contract; live token verification and multi-user RLS acceptance still require browser/device testing. Email confirmation behavior depends on the Supabase project's Auth settings.
