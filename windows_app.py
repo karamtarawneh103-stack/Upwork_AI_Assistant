@@ -1,0 +1,259 @@
+"""Standalone GUI bootstrapper for the Upwork AI Assistant Windows companion.
+
+Upwork OAuth remains in the official locally installed Codex CLI. This GUI never
+reads browser cookies or handles Upwork passwords/tokens.
+"""
+from __future__ import annotations
+
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+import httpx
+
+from mcp_adapter import CodexMCPAdapter
+
+APP_NAME = "Upwork AI Assistant"
+APP_DIR = Path(os.getenv("LOCALAPPDATA", Path.home())) / "UpworkAIAssistant"
+DEVICE_FILE = APP_DIR / "device.json"
+SUPABASE_URL = "https://vwuzyxwmgrfwrdrwmirn"
+SUPABASE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_lhGPUo9uBXmp3X1aak8mqg_MsGhjMkz")
+API_URL = "https://upwork-ai-assistant-api-pvoy.onrender.com"
+URL_RE = re.compile(r"https?://[^\s\])<>]+")
+
+
+class AssistantSetup(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title(APP_NAME + " — Windows Connector")
+        self.geometry("720x590")
+        self.minsize(640, 520)
+        self.events: queue.Queue[tuple[str, str]] = queue.Queue()
+        self.oauth_process: subprocess.Popen[str] | None = None
+        self.app_token: str | None = None
+        self.device_id: str | None = None
+        self.polling = False
+        self._build()
+        self.after(150, self._drain_events)
+
+    def _build(self) -> None:
+        root = ttk.Frame(self, padding=18)
+        root.pack(fill="both", expand=True)
+        ttk.Label(root, text="Upwork AI Assistant", font=("Segoe UI", 19, "bold")).pack(anchor="w")
+        ttk.Label(root, text="إعداد الاتصال الآمن بجهاز Windows وحساب Upwork", font=("Segoe UI", 11)).pack(anchor="w", pady=(2, 12))
+
+        self.status = tk.StringVar(value="الخطوة 1 من 2: المصادقة الرسمية مع Upwork")
+        ttk.Label(root, textvariable=self.status, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 8))
+
+        oauth_box = ttk.LabelFrame(root, text="أولاً: مصادقة Upwork", padding=10)
+        oauth_box.pack(fill="x")
+        ttk.Label(oauth_box, text="اضغط بدء المصادقة. سيفتح المتصفح الرسمي لتسجيل الدخول والموافقة.").pack(anchor="w")
+        self.oauth_btn = ttk.Button(oauth_box, text="بدء مصادقة Upwork", command=self.start_oauth)
+        self.oauth_btn.pack(anchor="w", pady=8)
+        self.redirect_var = tk.StringVar()
+        ttk.Label(oauth_box, text="بعد الموافقة، الصق رابط التحويل الكامل هنا إذا طلب Codex ذلك:").pack(anchor="w")
+        redirect_row = ttk.Frame(oauth_box)
+        redirect_row.pack(fill="x", pady=(4, 0))
+        ttk.Entry(redirect_row, textvariable=self.redirect_var).pack(side="left", fill="x", expand=True)
+        self.redirect_btn = ttk.Button(redirect_row, text="إرسال", command=self.submit_redirect, state="disabled")
+        self.redirect_btn.pack(side="left", padx=(8, 0))
+
+        app_box = ttk.LabelFrame(root, text="ثانياً: حساب التطبيق", padding=10)
+        app_box.pack(fill="x", pady=12)
+        ttk.Label(app_box, text="استخدم البريد وكلمة المرور نفسيهما اللذين تستخدمهما في موقع Upwork AI Assistant.").pack(anchor="w")
+        form = ttk.Frame(app_box)
+        form.pack(fill="x", pady=6)
+        ttk.Label(form, text="البريد الإلكتروني").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=4)
+        self.email = ttk.Entry(form, width=42)
+        self.email.grid(row=0, column=1, sticky="ew", pady=4)
+        ttk.Label(form, text="كلمة مرور التطبيق").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=4)
+        self.password = ttk.Entry(form, width=42, show="•")
+        self.password.grid(row=1, column=1, sticky="ew", pady=4)
+        form.columnconfigure(1, weight=1)
+        self.connect_btn = ttk.Button(app_box, text="تسجيل الجهاز والاتصال بالموقع", command=self.connect_app)
+        self.connect_btn.pack(anchor="w", pady=(4, 0))
+
+        self.log = tk.Text(root, height=11, wrap="word", state="disabled", font=("Consolas", 9))
+        self.log.pack(fill="both", expand=True, pady=(4, 0))
+        ttk.Label(root, text="لا تُدخل كلمة مرور Upwork هنا. لا تُقرأ ملفات تعريف الارتباط ولا تُرسل رموز Upwork إلى الخادم.").pack(anchor="w", pady=(8, 0))
+
+    def write_log(self, message: str) -> None:
+        self.log.configure(state="normal")
+        self.log.insert("end", message.rstrip() + "\n")
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
+    def start_oauth(self) -> None:
+        if self.oauth_process and self.oauth_process.poll() is None:
+            messagebox.showinfo(APP_NAME, "عملية المصادقة جارية بالفعل.")
+            return
+        codex = self._find_codex()
+        if not codex:
+            messagebox.showerror(APP_NAME, "لم يتم العثور على Codex CLI. ثبّت Codex CLI الرسمي أولاً، ثم أعد فتح هذا البرنامج. لا يُطلب منك تثبيت Python أو Git.")
+            self.write_log("تعذر العثور على codex.exe. يلزم تثبيت Codex CLI الرسمي لمصادقة Upwork.")
+            return
+        self.oauth_btn.configure(state="disabled")
+        self.status.set("جارٍ بدء مصادقة Upwork...")
+        threading.Thread(target=self._oauth_worker, args=(codex,), daemon=True).start()
+
+    @staticmethod
+    def _find_codex() -> str | None:
+        import shutil
+        found = shutil.which("codex")
+        if found:
+            return found
+        candidates = [
+            Path(os.getenv("LOCALAPPDATA", "")) / "Programs/OpenAI/Codex/bin/codex.exe",
+            Path(os.getenv("APPDATA", "")) / "npm/codex.cmd",
+        ]
+        for candidate in candidates:
+            if candidate.is_file():
+                return str(candidate)
+        return None
+
+    def _oauth_worker(self, codex: str) -> None:
+        try:
+            subprocess.run([codex, "mcp", "add", "upwork", "--url", "https://mcp.upwork.com/mcp"],
+                           capture_output=True, text=True, timeout=30, check=False)
+            self.oauth_process = subprocess.Popen(
+                [codex, "mcp", "login", "upwork", "--no-browser"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1,
+            )
+            self.events.put(("log", "بدأت عملية OAuth الرسمية من Codex. اتبع التعليمات التالية."))
+            assert self.oauth_process.stdout is not None
+            for line in self.oauth_process.stdout:
+                line = line.rstrip()
+                self.events.put(("log", line))
+                match = URL_RE.search(line)
+                if match and "mcp.upwork.com" in match.group(0):
+                    url = match.group(0).rstrip(".,")
+                    self.events.put(("url", url))
+            code = self.oauth_process.wait()
+            self.events.put(("oauth_done", str(code)))
+        except Exception as exc:
+            self.events.put(("error", f"تعذر بدء المصادقة: {exc}"))
+
+    def submit_redirect(self) -> None:
+        process = self.oauth_process
+        if not process or process.poll() is not None or process.stdin is None:
+            messagebox.showwarning(APP_NAME, "لا توجد عملية OAuth تنتظر رابط التحويل.")
+            return
+        redirect = self.redirect_var.get().strip()
+        if not redirect.startswith("http"):
+            messagebox.showwarning(APP_NAME, "الصق رابط التحويل الكامل الذي يعرضه Codex.")
+            return
+        try:
+            process.stdin.write(redirect + "\n")
+            process.stdin.flush()
+            self.redirect_btn.configure(state="disabled")
+            self.write_log("تم إرسال رابط التحويل إلى Codex CLI محلياً.")
+        except (OSError, BrokenPipeError) as exc:
+            self.write_log(f"تعذر إرسال الرابط: {exc}")
+
+    def connect_app(self) -> None:
+        email = self.email.get().strip()
+        password = self.password.get()
+        if not email or not password:
+            messagebox.showwarning(APP_NAME, "أدخل بيانات حساب التطبيق.")
+            return
+        self.connect_btn.configure(state="disabled")
+        threading.Thread(target=self._connect_worker, args=(email, password), daemon=True).start()
+
+    def _connect_worker(self, email: str, password: str) -> None:
+        try:
+            response = httpx.post(
+                f"{SUPABASE_URL}/auth/v1/token", params={"grant_type": "password"},
+                headers={"apikey": SUPABASE_KEY}, json={"email": email, "password": password}, timeout=25,
+            )
+            if response.status_code >= 400:
+                raise RuntimeError("فشل تسجيل الدخول إلى حساب التطبيق. تحقق من البريد وكلمة المرور وتأكيد الحساب.")
+            token = response.json().get("access_token")
+            if not token:
+                raise RuntimeError("لم يُرجع نظام المصادقة رمز جلسة صالحاً.")
+            with httpx.Client(base_url=API_URL, timeout=25) as client:
+                devices = client.post("/api/v1/agent-devices", headers={"Authorization": f"Bearer {token}"},
+                                      json={"device_name": os.getenv("COMPUTERNAME", "Windows device")})
+                if devices.status_code >= 400:
+                    raise RuntimeError(f"تعذر تسجيل الجهاز في التطبيق ({devices.status_code}).")
+                data = devices.json()
+                if not isinstance(data, list) or not data:
+                    raise RuntimeError("لم يُرجع الخادم جهازاً مسجلاً.")
+                device_id = data[0]["id"]
+                heartbeat = client.post(f"/api/v1/agent-devices/{device_id}/heartbeat",
+                                         headers={"Authorization": f"Bearer {token}"})
+                if heartbeat.status_code >= 400:
+                    raise RuntimeError("تم تسجيل الجهاز لكن تعذر تأكيد الاتصال.")
+            self.app_token = token
+            self.device_id = device_id
+            self.events.put(("connected", "تم تسجيل الدخول وتسجيل هذا الجهاز بنجاح."))
+        except Exception as exc:
+            self.events.put(("error", str(exc)))
+        finally:
+            password = ""
+
+    def _drain_events(self) -> None:
+        try:
+            while True:
+                kind, value = self.events.get_nowait()
+                if kind == "log":
+                    self.write_log(value)
+                elif kind == "url":
+                    self.redirect_btn.configure(state="normal")
+                    self.write_log("يفتح البرنامج صفحة موافقة Upwork في المتصفح الافتراضي.")
+                    webbrowser.open(value)
+                elif kind == "oauth_done":
+                    self.oauth_btn.configure(state="normal")
+                    if value == "0":
+                        self.status.set("تم إنهاء خطوة OAuth؛ جارٍ التحقق من الاتصال...")
+                        threading.Thread(target=self._verify_oauth, daemon=True).start()
+                    else:
+                        self.status.set("لم تكتمل مصادقة Upwork.")
+                        self.write_log("انتهت عملية OAuth دون نجاح. راجع الرسائل أعلاه.")
+                elif kind == "connected":
+                    self.connect_btn.configure(state="normal")
+                    self.status.set("تم تسجيل الجهاز. يمكنك الآن فتح الموقع والبحث.")
+                    self.write_log(value)
+                    self.write_log("افتح موقع Upwork AI Assistant، وسجّل الدخول بالحساب نفسه.")
+                elif kind == "error":
+                    self.connect_btn.configure(state="normal")
+                    self.oauth_btn.configure(state="normal")
+                    self.status.set("تحتاج العملية إلى مراجعة.")
+                    self.write_log("خطأ: " + value)
+                    messagebox.showerror(APP_NAME, value)
+        except queue.Empty:
+            pass
+        self.after(150, self._drain_events)
+
+    def _verify_oauth(self) -> None:
+        try:
+            adapter = CodexMCPAdapter(timeout=120, cwd=Path.home())
+            status = adapter.health_check()
+            if not status.get("ok") or status.get("mcp") != "configured":
+                raise RuntimeError("لم يتم العثور على إعداد Upwork MCP في Codex.")
+            result = adapter.call("list_accounts", {})
+            if not result.ok:
+                raise RuntimeError("لم ينجح التحقق المباشر من OAuth عبر list_accounts: " + result.error)
+            self.events.put(("log", "تم التحقق من OAuth باستدعاء Upwork MCP للقراءة فقط (list_accounts)."))
+            self.events.put(("oauth_verified", "تم التحقق من مصادقة Upwork بنجاح."))
+        except Exception as exc:
+            self.events.put(("error", str(exc)))
+
+    def destroy(self) -> None:
+        if self.oauth_process and self.oauth_process.poll() is None:
+            self.oauth_process.terminate()
+        super().destroy()
+
+
+if __name__ == "__main__":
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    app = AssistantSetup()
+    app.mainloop()
