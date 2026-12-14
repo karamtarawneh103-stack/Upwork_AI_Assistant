@@ -30,3 +30,8 @@ The dedicated Upwork Supabase project is provisioned and the initial schema is a
 The signed-in web workspace can create projects and tasks and save proposal drafts with English and Arabic text. Data is stored in the dedicated Supabase project with RLS. Completing a task requires an explicit human approval action. Proposal records remain drafts/review/approved/withdrawn; the API does not submit proposals to Upwork.
 
 The local opportunity import API accepts only user-provided records and forcibly labels them `user_local`. It does not claim these are live Upwork listings. A permitted, verified Upwork source and Windows data-transfer implementation are still outstanding.
+
+
+## AI assistance
+
+The Backend includes authenticated Gemini-powered opportunity analysis and proposal drafting routes. Configure `GEMINI_API_KEY` server-side and optionally `GEMINI_MODEL` (default `gemini-4-hydrogen`) using `backend/.env.example`. The key must never be placed in browser code or committed to GitHub. If the key is absent, the API returns an explicit 503. Quota/rate-limit failures are surfaced; there is no provider fallback, automatic retry, or paid-plan upgrade. AI-generated text is returned for human review and is not submitted to Upwork.
