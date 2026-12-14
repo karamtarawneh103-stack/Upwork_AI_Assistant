@@ -11,10 +11,18 @@ import json
 import os
 import platform
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+# Allow running this file directly while importing the repository's read-only MCP adapter.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from mcp_adapter import CodexMCPAdapter
 
 APP_DIR = Path(os.getenv("LOCALAPPDATA", Path.home() / ".local")) / "UpworkAIAssistant"
 DEVICE_FILE = APP_DIR / "device.json"
@@ -125,6 +133,72 @@ def authenticate_user() -> str:
     return token
 
 
+def poll_search_jobs(
+    client: httpx.Client,
+    token: str,
+    device_id: str,
+    poll_interval: int = 5,
+) -> int:
+    """Run only explicitly queued, read-only Upwork job searches on this Windows device."""
+    adapter = CodexMCPAdapter(timeout=120)
+    status = adapter.health_check()
+    if not status.get("ok") or status.get("mcp") != "configured" or status.get("auth") != "authenticated":
+        raise AgentError(
+            "Upwork MCP is not confirmed as authenticated in Codex. Run LOGIN_UPWORK_CHROME.bat first; "
+            "the companion will not claim jobs until OAuth is verified."
+        )
+
+    print("Upwork MCP authenticated. Waiting for user-requested search jobs. Press Ctrl+C to stop.")
+    while True:
+        api_request(client, "POST", f"/api/v1/agent-devices/{device_id}/heartbeat", token)
+        claimed = api_request(client, "POST", f"/api/v1/agent-devices/{device_id}/jobs/next", token)
+        job = claimed[0] if isinstance(claimed, list) and claimed else None
+        if not job:
+            time.sleep(max(2, min(poll_interval, 60)))
+            continue
+
+        job_id = job.get("id")
+        request_payload = job.get("request_payload") or {}
+        tool = request_payload.get("tool")
+        arguments = request_payload.get("arguments")
+        print(f"Claimed search job {job_id}.")
+        try:
+            if tool != "find_jobs" or not isinstance(arguments, dict):
+                raise AgentError("Queue job did not contain an allowed find_jobs request.")
+            if arguments.get("action") not in {"search", "smart_search"}:
+                raise AgentError("Only read-only Upwork job search actions are allowed.")
+            result = adapter.call(tool, arguments)
+            if not result.ok:
+                api_request(
+                    client, "PATCH", f"/api/v1/agent-jobs/{job_id}", token,
+                    {"status": "failed", "error_message": (result.error or "Upwork MCP search failed.")[:1000]},
+                )
+                print(f"Search job {job_id} failed: {result.error}")
+                continue
+
+            try:
+                parsed = json.loads(result.text)
+            except json.JSONDecodeError:
+                parsed = {"raw_text": result.text[:20000]}
+            if isinstance(parsed, list):
+                result_payload = {"results": parsed}
+            elif isinstance(parsed, dict):
+                result_payload = parsed
+            else:
+                result_payload = {"data": parsed}
+            api_request(
+                client, "PATCH", f"/api/v1/agent-jobs/{job_id}", token,
+                {"status": "completed", "result_payload": result_payload},
+            )
+            print(f"Search job {job_id} completed with a response from the configured Upwork MCP tool.")
+        except Exception as exc:
+            api_request(
+                client, "PATCH", f"/api/v1/agent-jobs/{job_id}", token,
+                {"status": "failed", "error_message": str(exc)[:1000]},
+            )
+            print(f"Search job {job_id} failed: {exc}", file=sys.stderr)
+
+
 def run(args: argparse.Namespace) -> int:
     base_url = args.api_url.rstrip("/")
     token = authenticate_user()
@@ -168,6 +242,8 @@ def run(args: argparse.Namespace) -> int:
                     {"status": "failed", "records_received": 0, "message": str(exc)[:900]},
                 )
                 raise
+        if args.poll:
+            poll_search_jobs(client, token, device["device_id"], args.poll_interval)
     return 0
 
 
@@ -177,6 +253,8 @@ def main() -> int:
     parser.add_argument("--register", action="store_true", help="Register this Windows device again.")
     parser.add_argument("--device-name", help="Human-readable device name.")
     parser.add_argument("--sync-json", help="Import a JSON file of records explicitly exported/provided by you.")
+    parser.add_argument("--poll", action="store_true", help="Poll the cloud queue for user-requested read-only Upwork searches.")
+    parser.add_argument("--poll-interval", type=int, default=5, help="Seconds between empty queue checks (2-60).")
     args = parser.parse_args()
     try:
         return run(args)
