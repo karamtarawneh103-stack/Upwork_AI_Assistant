@@ -242,6 +242,7 @@ class AgentJobSearchRequest(BaseModel):
     job_type: str | None = Field(default=None, pattern="^(hourly|fixed)$")
     experience_level: str | None = Field(default=None, pattern="^(entry_level|intermediate|expert)$")
     mode: str = Field(default="best_match", pattern="^(best_match|most_recent)$")
+    cursor: str | None = Field(default=None, max_length=2000)
 
 
 class AgentJobFinish(BaseModel):
@@ -349,12 +350,17 @@ def create_agent_job(
         params["job_type"] = payload.job_type
     if payload.experience_level:
         params["experience_level"] = payload.experience_level
+    if payload.cursor:
+        params["cursor"] = payload.cursor
     has_filters = any(key in params for key in ("query", "skills", "job_type", "experience_level"))
+    smart_params = {"limit": 10, "mode": payload.mode}
+    if payload.cursor:
+        smart_params["cursor"] = payload.cursor
     request_payload = {
         "tool": "find_jobs",
         "arguments": {
             "action": "search" if has_filters else "smart_search",
-            "params": params if has_filters else {"limit": 10, "mode": payload.mode},
+            "params": params if has_filters else smart_params,
         },
     }
     return _supabase_rest_request(
