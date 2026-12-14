@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Upwork AI Assistant local user data and logs (never commit account data)
+/data/
+/logs/
+/exports/
+*.log
+profile-backup.json
+*.sqlite3
+*.db

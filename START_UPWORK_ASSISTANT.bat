@@ -1,6 +1,5 @@
-
 @echo off
-setlocal
+setlocal EnableExtensions
 title Upwork AI Assistant
 
 cd /d "%~dp0"
@@ -10,41 +9,40 @@ if errorlevel 1 (
     exit /b 1
 )
 
-REM Portable Python
-set "PYTHON_EXE=C:\Users\hatem.tarawneh\Documents\WPy64-314100\python\python.exe"
-set "CODEX_EXE=%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe"
-
-REM Locate Google Chrome
-set "CHROME_EXE=%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"
-
-if not exist "%CHROME_EXE%" (
-    set "CHROME_EXE=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+REM Locate Python without binding the app to one Windows username or folder.
+set "PYTHON_CMD="
+where py >nul 2>&1
+if not errorlevel 1 (
+    py -3 --version >nul 2>&1
+    if not errorlevel 1 set "PYTHON_CMD=py -3"
 )
-
-if not exist "%CHROME_EXE%" (
-    set "CHROME_EXE=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+if not defined PYTHON_CMD (
+    where python >nul 2>&1
+    if not errorlevel 1 (
+        python --version >nul 2>&1
+        if not errorlevel 1 set "PYTHON_CMD=python"
+    )
 )
-
-if not exist "%CHROME_EXE%" (
-    echo WARNING: Google Chrome was not found. PDF export and browser links will be unavailable.
-)
-
-if not exist "%PYTHON_EXE%" (
-    echo ERROR: Portable Python was not found.
-    echo %PYTHON_EXE%
+if not defined PYTHON_CMD (
+    echo ERROR: Python 3 was not found.
+    echo Install Python 3 and enable the Python Launcher or add python.exe to PATH.
     pause
     exit /b 1
 )
 
+REM Locate Codex CLI. The application remains local-only if it is unavailable.
+set "CODEX_EXE=%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe"
 where codex >nul 2>&1
-if errorlevel 1 if not exist "%CODEX_EXE%" (
-    echo WARNING: Codex CLI was not found. The local workspace will still start,
-    echo but live Upwork MCP reads and AI translation will be unavailable.
-) else (
+if errorlevel 1 if exist "%CODEX_EXE%" (
     set "PATH=%LOCALAPPDATA%\Programs\OpenAI\Codex\bin;%PATH%"
 )
 
-REM Prefer Chrome for browser launches by supported applications
+REM Locate Google Chrome for browser links and PDF export.
+set "CHROME_EXE=%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"
+if not exist "%CHROME_EXE%" set "CHROME_EXE=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+if not exist "%CHROME_EXE%" set "CHROME_EXE=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+if not exist "%CHROME_EXE%" echo WARNING: Google Chrome was not found.
+
 set "BROWSER=%CHROME_EXE%"
 set "CHROME_PATH=%CHROME_EXE%"
 
@@ -53,18 +51,15 @@ echo       Upwork AI Assistant
 echo ========================================
 echo.
 echo Python:
-"%PYTHON_EXE%" --version
+%PYTHON_CMD% --version
 echo.
-echo Checking Codex CLI and configured MCP server...
+echo Codex CLI and configured MCP:
 where codex >nul 2>&1
 if not errorlevel 1 (
     codex --version
     codex mcp list
-) else if exist "%CODEX_EXE%" (
-    "%CODEX_EXE%" --version
-    "%CODEX_EXE%" mcp list
 ) else (
-    echo Codex CLI unavailable; continuing in local-only mode.
+    echo Codex CLI unavailable. The app can open in local-only mode.
 )
 echo.
 echo Chrome:
@@ -73,8 +68,7 @@ echo.
 echo Starting assistant...
 echo.
 
-"%PYTHON_EXE%" "%~dp0setup_upwork_assistant.py"
-
+%PYTHON_CMD% "%~dp0setup_upwork_assistant.py"
 if errorlevel 1 (
     echo.
     echo ERROR: Assistant stopped with an error.
