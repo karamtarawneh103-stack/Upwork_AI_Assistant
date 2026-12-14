@@ -816,9 +816,11 @@ function App() {
             const latest = agentJobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
             const data = latest ? parseAgentSearchResult(latest) : null;
             return data?.hasMore && data?.next_cursor ? (
-              <button type="button" className="secondary-button load-more-jobs" disabled={agentJobBusy}
+              <button type="button" className="secondary-button load-more-jobs"
+                disabled={agentJobBusy || agentJobs.some((job) => ["pending", "running"].includes(job.status))}
                 onClick={() => createAgentSearch(null, data.next_cursor)}>
-                {agentJobBusy ? "جارٍ طلب الدفعة التالية..." : "تحميل المزيد من الوظائف"}
+                {agentJobs.some((job) => ["pending", "running"].includes(job.status))
+                  ? "جارٍ جلب الدفعة التالية..." : agentJobBusy ? "جارٍ إرسال الطلب..." : "تحميل المزيد من الوظائف"}
               </button>
             ) : null;
           })()}
