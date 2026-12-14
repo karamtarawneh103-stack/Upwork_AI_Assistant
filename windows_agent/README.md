@@ -29,13 +29,9 @@ py -m pip install -r requirements.txt
 
 ## Run
 
-Start the API locally (until the Render service is connected):
+The companion connects to the deployed API by default. For local development, override it with `--api-url http://127.0.0.1:8000`.
 
-```powershell
-py -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
-```
-
-Register the device:
+Register the device (normally automatic on the first `--poll` run):
 
 ```powershell
 py windows_agent/agent.py --register
@@ -47,7 +43,7 @@ Import a user-provided JSON file:
 py windows_agent/agent.py --sync-json .\\my-opportunities.json
 ```
 
-The Agent signs in directly to the dedicated Supabase Auth endpoint. The email and password are entered interactively; the password and returned access token remain in memory and are never persisted. After Render is connected, supply its API base URL with `UPWORK_API_BASE_URL` or `--api-url`.
+The Agent signs in directly to the dedicated Supabase Auth endpoint. The email and password are entered interactively; the password and returned access token remain in memory and are never persisted.
 
 ## JSON format
 
@@ -75,7 +71,6 @@ The companion can now poll the authenticated cloud queue for explicitly requeste
 4. Run the companion against the deployed API:
 
 ```powershell
-$env:UPWORK_API_BASE_URL = "https://upwork-ai-assistant-api-pvoy.onrender.com"
 py windows_agent/agent.py --poll
 ```
 
