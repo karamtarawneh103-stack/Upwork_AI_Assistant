@@ -412,5 +412,47 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
 
+    def test_client_message_creation_checks_client_ownership(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        empty = Mock(status_code=200, content=b"[]")
+        empty.json.return_value = []
+        with patch("backend.app.verify_access_token", return_value=claims):
+            with patch("backend.app.httpx.request", return_value=empty):
+                response = self.client.post(
+                    "/api/v1/clients/other-user-client/messages",
+                    headers={"Authorization": "Bearer user-token"},
+                    json={"direction": "inbound", "body_original": "Hello"},
+                )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["detail"]["code"], "client_not_found")
+
+    def test_client_creation_uses_verified_user(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked = Mock(status_code=201, content=b'[{"id":"client-1","display_name":"Client"}]')
+        mocked.json.return_value = [{"id": "client-1", "display_name": "Client"}]
+        with patch("backend.app.verify_access_token", return_value=claims):
+            with patch("backend.app.httpx.request", return_value=mocked) as request:
+                response = self.client.post(
+                    "/api/v1/clients",
+                    headers={"Authorization": "Bearer user-token"},
+                    json={"display_name": "Client", "user_id": "attacker"},
+                )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(request.call_args.kwargs["json"]["user_id"], "verified-user")
+
+    def test_ai_client_message_suggestion_is_never_sent(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        with patch("backend.app.verify_access_token", return_value=claims):
+            with patch("backend.app.generate_text", return_value="Summary and suggested reply"):
+                response = self.client.post(
+                    "/api/v1/ai/analyze-client-message",
+                    headers={"Authorization": "Bearer user-token"},
+                    json={"body_original": "Can you deliver next week?"},
+                )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["sent"], "false")
+        self.assertEqual(response.json()["analysis_and_reply"], "Summary and suggested reply")
+
+
 if __name__ == "__main__":
     unittest.main()
