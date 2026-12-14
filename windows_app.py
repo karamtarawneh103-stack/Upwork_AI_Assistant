@@ -24,7 +24,7 @@ from mcp_adapter import CodexMCPAdapter
 APP_NAME = "Upwork AI Assistant"
 APP_DIR = Path(os.getenv("LOCALAPPDATA", Path.home())) / "UpworkAIAssistant"
 DEVICE_FILE = APP_DIR / "device.json"
-SUPABASE_URL = "https://vwuzyxwmgrfwrdrwmirn"
+SUPABASE_URL = "https://vwuzyxwmgrfwrdrwmirn.supabase.co"
 SUPABASE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_lhGPUo9uBXmp3X1aak8mqg_MsGhjMkz")
 API_URL = "https://upwork-ai-assistant-api-pvoy.onrender.com"
 URL_RE = re.compile(r"https?://[^\s\])<>]+")
@@ -114,7 +114,6 @@ class AssistantSetup(tk.Tk):
             return found
         candidates = [
             Path(os.getenv("LOCALAPPDATA", "")) / "Programs/OpenAI/Codex/bin/codex.exe",
-            Path(os.getenv("APPDATA", "")) / "npm/codex.cmd",
         ]
         for candidate in candidates:
             if candidate.is_file():
@@ -232,6 +231,8 @@ class AssistantSetup(tk.Tk):
                     self.connect_btn.configure(state="normal")
                     self.status.set("الجهاز متصل وجاهز لاستقبال طلبات البحث.")
                     self.write_log(value)
+                    self.password.delete(0, "end")
+                    ttk.Button(self, text="فتح موقع Upwork AI Assistant", command=lambda: webbrowser.open("https://upwork-ai-assistant-web-pvoy.onrender.com")).pack(pady=(0, 8))
                     self.write_log("افتح موقع Upwork AI Assistant وسجّل الدخول بالحساب نفسه. اترك هذا البرنامج مفتوحاً.")
                     if not self.polling:
                         self.polling = True
