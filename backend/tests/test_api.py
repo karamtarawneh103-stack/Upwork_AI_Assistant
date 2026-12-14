@@ -177,6 +177,25 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(request.call_args_list[1].kwargs["json"]["request_payload"]["tool"], "find_jobs")
         self.assertEqual(request.call_args_list[1].kwargs["json"]["request_payload"]["arguments"]["action"], "search")
 
+    def test_agent_job_creation_forwards_upwork_pagination_cursor(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        device_response = Mock(status_code=200, content=b'[{"id":"device-1"}]')
+        device_response.json.return_value = [{"id": "device-1"}]
+        insert_response = Mock(status_code=201, content=b'[{"id":"job-next"}]')
+        insert_response.json.return_value = [{"id": "job-next"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", side_effect=[device_response, insert_response]) as request:
+            response = self.client.post(
+                "/api/v1/agent-jobs",
+                headers={"Authorization": "Bearer user-token"},
+                json={"device_id": "device-1", "query": "Python", "cursor": "next-page-token"},
+            )
+        self.assertEqual(response.status_code, 201)
+        arguments = request.call_args_list[1].kwargs["json"]["request_payload"]["arguments"]
+        self.assertEqual(arguments["action"], "search")
+        self.assertEqual(arguments["params"]["cursor"], "next-page-token")
+        self.assertEqual(arguments["params"]["limit"], 10)
+
     def test_agent_job_claim_uses_atomic_database_rpc_for_owned_device(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
         device_response = Mock(status_code=200, content=b'[{"id":"device-1"}]')
