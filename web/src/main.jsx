@@ -85,6 +85,7 @@ function App() {
   const [localOpportunityTitle, setLocalOpportunityTitle] = useState("");
   const [localOpportunityDescription, setLocalOpportunityDescription] = useState("");
   const [opportunityAnalysis, setOpportunityAnalysis] = useState({});
+  const [opportunityDecisions, setOpportunityDecisions] = useState({});
   const [clients, setClients] = useState([]);
   const [clientName, setClientName] = useState("");
   const [selectedClientId, setSelectedClientId] = useState("");
@@ -282,26 +283,16 @@ function App() {
   }
 
   async function generateProposalDraft() {
-    const facts = [
-      `Experience level: ${profile.experience_level}`,
-      `English level: ${profile.english_level}`,
-      `Certifications: ${profile.has_certifications}`,
-      `Services: ${profile.service_categories}`,
-      `Skills: ${profile.skills}`,
-      `Profile summary (English): ${profile.profile_summary_en}`,
-      `Profile summary (Arabic): ${profile.profile_summary_ar}`
-    ].join("\n");
     try {
       const result = await apiRequest("/api/v1/ai/draft-proposal", {
         method: "POST",
-        body: JSON.stringify({
-          title: proposalTitle,
-          description: proposalDescription,
-          user_supplied_profile_facts: facts
-        })
+        body: JSON.stringify({ title: proposalTitle, description: proposalDescription })
       });
-      setProposalEnglish(result.draft_for_review);
-      setWorkspaceMessage("أُنشئت مسودة للمراجعة. تحقق من كل معلومة قبل اعتمادها.");
+      setProposalEnglish(result.draft_en || result.draft_for_review || "");
+      setProposalArabic(result.draft_ar || "");
+      setWorkspaceMessage(result.draft_ar
+        ? "أُنشئت مسودة إنجليزية وترجمتها العربية في حقلين منفصلين. راجعهما قبل الحفظ."
+        : "أُنشئت المسودة الإنجليزية، لكن تعذر استخراج الترجمة العربية بشكل منفصل. أعد المحاولة أو أدخل الترجمة يدوياً.");
     } catch (error) { setWorkspaceMessage(error.message); }
   }
 
@@ -450,19 +441,40 @@ function App() {
   }
 
   async function analyzeLocalOpportunity(item) {
+    await analyzeOpportunity(item, `local:${item.id}`);
+  }
+
+  async function analyzeOpportunity(item, key) {
+    const description = item.description || item.description_text || item.summary || "";
+    if (!description.trim()) {
+      setWorkspaceMessage("لا يتوفر وصف أصلي لهذه الوظيفة؛ لا يمكن إجراء تحليل موثوق دون الوصف.");
+      return;
+    }
+    setOpportunityAnalysis((current) => ({ ...current, [key]: "جارٍ تحليل الوظيفة باستخدام Gemini..." }));
     try {
       const result = await apiRequest("/api/v1/ai/analyze-opportunity", {
         method: "POST",
-        body: JSON.stringify({ title: item.title, description: item.description || "" })
+        body: JSON.stringify({ title: item.title || "وظيفة على Upwork", description })
       });
-      setOpportunityAnalysis((current) => ({ ...current, [item.id]: result.analysis_ar }));
-    } catch (error) { setWorkspaceMessage(error.message); }
+      setOpportunityAnalysis((current) => ({ ...current, [key]: result.analysis_ar }));
+    } catch (error) {
+      setOpportunityAnalysis((current) => ({ ...current, [key]: "" }));
+      setWorkspaceMessage(error.message);
+    }
   }
 
-  function useOpportunityForProposal(item) {
-    setProposalTitle(item.title);
-    setProposalDescription(item.description || "");
-    setWorkspaceMessage("تم نقل بيانات الفرصة إلى نموذج العرض. راجعها وأكمل المعلومات المهنية قبل التوليد.");
+  function prepareLiveJobProposal(item) {
+    const description = item.description || item.description_text || item.summary || "";
+    if (!description.trim()) {
+      setWorkspaceMessage("لا يتوفر وصف الوظيفة الأصلي في نتيجة Upwork؛ لا يمكن إعداد عرض مخصص دون اختلاق تفاصيل.");
+      return;
+    }
+    setProposalTitle(item.title || "Upwork opportunity");
+    setProposalDescription(description);
+    setProposalEnglish("");
+    setProposalArabic("");
+    setWorkspaceMessage("نُقلت الوظيفة الحية إلى نموذج العرض. أكمل ملفك المهني إن لزم، ثم ولّد المسودة الإنجليزية والترجمة العربية للمراجعة.");
+    document.getElementById("proposals")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   async function createProposal(event) {
@@ -804,6 +816,15 @@ function App() {
                         </div>
                         {skills && <p className="agent-job-skills"><b>المهارات:</b> {skills}</p>}
                         {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل كما منحه المستقلون بعد العمل معه: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
+                        <div className="form-actions live-job-actions">
+                          <button type="button" className="secondary-button" onClick={() => analyzeOpportunity(item, `live:${job.id}:${item.id || item.job_id || index}`)} disabled={!session}>تحليل الوظيفة بواسطة Gemini</button>
+                          <button type="button" className="text-button" onClick={() => setOpportunityDecisions((current) => ({ ...current, [`live:${job.id}:${item.id || item.job_id || index}`]: "interested" }))}>مهتم بهذه الوظيفة</button>
+                          <button type="button" className="text-button" onClick={() => setOpportunityDecisions((current) => ({ ...current, [`live:${job.id}:${item.id || item.job_id || index}`]: "ignored" }))}>تجاهل</button>
+                          <button type="button" className="text-button" onClick={() => prepareLiveJobProposal(item)}>إعداد عرض لهذه الوظيفة</button>
+                        </div>
+                        {opportunityDecisions[`live:${job.id}:${item.id || item.job_id || index}`] === "interested" && <p className="agent-job-skills">قرارك: مهتم — لم يتم إرسال أي شيء.</p>}
+                        {opportunityDecisions[`live:${job.id}:${item.id || item.job_id || index}`] === "ignored" && <p className="agent-job-skills">قرارك: تجاهل — يمكنك تغيير القرار لاحقاً.</p>}
+                        {opportunityAnalysis[`live:${job.id}:${item.id || item.job_id || index}`] && <div className="status-card"><p>{opportunityAnalysis[`live:${job.id}:${item.id || item.job_id || index}`]}</p></div>}
                         {url && <a className="agent-job-link" href={url} target="_blank" rel="noreferrer">فتح الوظيفة على Upwork ↗</a>}
                       </article>;
                     })}
