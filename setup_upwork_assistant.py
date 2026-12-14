@@ -11,7 +11,6 @@ import threading
 import shutil
 import subprocess
 import sys
-import webbrowser
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
@@ -183,6 +182,9 @@ class UpworkStudio:
         self.page_title.pack(side="right" if self.lang == "ar" else "left", padx=25)
         controls = tk.Frame(self.header, bg="white")
         controls.pack(side="left" if self.lang == "ar" else "right", padx=16)
+        tk.Button(controls, text=self.t("open_upwork"), command=self.open_upwork_in_chrome,
+                  relief="flat", bg="#e9eff8", fg="#253a55",
+                  font=("Segoe UI", 9, "bold"), padx=10, pady=7).pack(side="left", padx=(0, 6))
         tk.Button(controls, text="EN / ع", command=self.toggle_language, relief="flat", bg="#e9eff8",
                   fg="#253a55", font=("Segoe UI", 10, "bold"), padx=12, pady=7).pack(side="left")
         self.status_var = tk.StringVar(value=self.t("status"))
@@ -936,6 +938,18 @@ class UpworkStudio:
             self.status_var.set("PDF report exported using Chrome")
         except (OSError, subprocess.SubprocessError) as exc:
             messagebox.showerror("PDF export", str(exc))
+
+    def open_upwork_in_chrome(self):
+        chrome = self.find_chrome()
+        if not chrome:
+            messagebox.showerror("Google Chrome", "Google Chrome was not found. Install Chrome before opening Upwork.")
+            return
+        try:
+            subprocess.Popen([chrome, UPWORK_URL], close_fds=True)
+            self.status_var.set("Opened Upwork in Google Chrome.")
+        except OSError as exc:
+            messagebox.showerror("Google Chrome", f"Could not open Upwork in Chrome: {exc}")
+            self.status_var.set("Could not open Upwork in Chrome.")
 
     @staticmethod
     def find_chrome():
