@@ -35,3 +35,8 @@ The local opportunity import API accepts only user-provided records and forcibly
 ## AI assistance
 
 The Backend includes authenticated Gemini-powered opportunity analysis and proposal drafting routes. Configure `GEMINI_API_KEY` server-side and explicitly set `GEMINI_MODEL` to the model you have checked for availability and free-tier quota using `backend/.env.example`. The key must never be placed in browser code or committed to GitHub. If the key is absent, the API returns an explicit 503. Quota/rate-limit failures are surfaced; there is no provider fallback, automatic retry, or paid-plan upgrade. AI-generated text is returned for human review and is not submitted to Upwork.
+
+
+## Client and message workspace
+
+The signed-in workspace supports user-entered client records and copied message history. Gemini can analyze a pasted message and suggest a response in English and Arabic. The suggestion is review-only: no message is sent, and no automated Upwork interaction is performed.
