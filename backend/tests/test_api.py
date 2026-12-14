@@ -275,5 +275,69 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(params["offset"], "20")
 
 
+    def test_project_task_creation_checks_project_ownership(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        empty = Mock(status_code=200, content=b"[]")
+        empty.json.return_value = []
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", return_value=empty):
+            response = self.client.post(
+                "/api/v1/projects/foreign-project/tasks",
+                headers={"Authorization": "Bearer user-token"},
+                json={"title": "Do work"},
+            )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["detail"]["code"], "project_not_found")
+
+    def test_project_task_completion_requires_explicit_human_approval(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        with patch("backend.app.verify_access_token", return_value=claims):
+            response = self.client.patch(
+                "/api/v1/projects/project-1/tasks/task-1",
+                headers={"Authorization": "Bearer user-token"},
+                json={"status": "done"},
+            )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["code"], "human_approval_required")
+
+    def test_project_task_completion_accepts_explicit_approval(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked = Mock(status_code=200, content=b'[{"id":"task-1","status":"done"}]')
+        mocked.json.return_value = [{"id": "task-1", "status": "done"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", return_value=mocked) as request:
+            response = self.client.patch(
+                "/api/v1/projects/project-1/tasks/task-1",
+                headers={"Authorization": "Bearer user-token"},
+                json={"approved": True},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.call_args.kwargs["json"]["status"], "done")
+        self.assertIn("approved_at", request.call_args.kwargs["json"])
+
+    def test_proposal_cannot_be_marked_submitted_via_api(self):
+        response = self.client.patch(
+            "/api/v1/proposals/proposal-1",
+            headers={"Authorization": "Bearer user-token"},
+            json={"status": "submitted"},
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_new_proposal_is_always_created_as_draft(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked = Mock(status_code=201, content=b'[{"id":"p-1","status":"draft"}]')
+        mocked.json.return_value = [{"id": "p-1", "status": "draft"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \
+             patch("backend.app.httpx.request", return_value=mocked) as request:
+            response = self.client.post(
+                "/api/v1/proposals",
+                headers={"Authorization": "Bearer user-token"},
+                json={"title": "Job proposal", "status": "approved", "user_id": "attacker"},
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(request.call_args.kwargs["json"]["status"], "draft")
+        self.assertEqual(request.call_args.kwargs["json"]["user_id"], "verified-user")
+
+
 if __name__ == "__main__":
     unittest.main()
