@@ -42,6 +42,16 @@ function App() {
   const [authPassword, setAuthPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
+  const [projects, setProjects] = useState([]);
+  const [projectTitle, setProjectTitle] = useState("");
+  const [projectDescription, setProjectDescription] = useState("");
+  const [projectTasks, setProjectTasks] = useState({});
+  const [taskDrafts, setTaskDrafts] = useState({});
+  const [proposalTitle, setProposalTitle] = useState("");
+  const [proposalEnglish, setProposalEnglish] = useState("");
+  const [proposalArabic, setProposalArabic] = useState("");
+  const [proposals, setProposals] = useState([]);
+  const [workspaceMessage, setWorkspaceMessage] = useState("");
 
   useEffect(() => {
     fetch("/api/health")
@@ -103,6 +113,102 @@ function App() {
       });
     return () => { active = false; };
   }, [session?.user?.id]);
+
+
+  async function apiRequest(path, options = {}) {
+    if (!session?.access_token) throw new Error("سجّل الدخول أولاً.");
+    const response = await fetch(path, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`,
+        ...(options.headers || {})
+      }
+    });
+    const body = response.status === 204 ? null : await response.json();
+    if (!response.ok) throw new Error(body?.detail?.message || body?.detail || "تعذر إكمال الطلب.");
+    return body;
+  }
+
+  async function loadWorkspace() {
+    if (!session?.access_token) {
+      setProjects([]);
+      setProposals([]);
+      setProjectTasks({});
+      return;
+    }
+    try {
+      const [projectRows, proposalRows] = await Promise.all([
+        apiRequest("/api/v1/projects"),
+        apiRequest("/api/v1/proposals")
+      ]);
+      setProjects(projectRows || []);
+      setProposals(proposalRows || []);
+      const taskPairs = await Promise.all((projectRows || []).map(async (project) => [
+        project.id, await apiRequest(`/api/v1/projects/${project.id}/tasks`)
+      ]));
+      setProjectTasks(Object.fromEntries(taskPairs));
+    } catch (error) {
+      setWorkspaceMessage(error.message);
+    }
+  }
+
+  useEffect(() => { loadWorkspace(); }, [session?.access_token]);
+
+  async function createProject(event) {
+    event.preventDefault();
+    try {
+      await apiRequest("/api/v1/projects", {
+        method: "POST",
+        body: JSON.stringify({ title: projectTitle, description: projectDescription })
+      });
+      setProjectTitle("");
+      setProjectDescription("");
+      setWorkspaceMessage("تم إنشاء المشروع.");
+      await loadWorkspace();
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
+  async function createTask(event, projectId) {
+    event.preventDefault();
+    const title = (taskDrafts[projectId] || "").trim();
+    if (!title) return;
+    try {
+      await apiRequest(`/api/v1/projects/${projectId}/tasks`, {
+        method: "POST",
+        body: JSON.stringify({ title, human_approval_required: true })
+      });
+      setTaskDrafts((current) => ({ ...current, [projectId]: "" }));
+      await loadWorkspace();
+      setWorkspaceMessage("أضيفت المهمة. إتمامها يتطلب اعتماداً بشرياً صريحاً.");
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
+  async function approveTask(projectId, taskId) {
+    try {
+      await apiRequest(`/api/v1/projects/${projectId}/tasks/${taskId}`, {
+        method: "PATCH", body: JSON.stringify({ approved: true })
+      });
+      await loadWorkspace();
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
+  async function createProposal(event) {
+    event.preventDefault();
+    try {
+      await apiRequest("/api/v1/proposals", {
+        method: "POST",
+        body: JSON.stringify({
+          title: proposalTitle, cover_letter_en: proposalEnglish, cover_letter_ar: proposalArabic
+        })
+      });
+      setProposalTitle("");
+      setProposalEnglish("");
+      setProposalArabic("");
+      await loadWorkspace();
+      setWorkspaceMessage("حُفظت مسودة العرض. لم يتم إرسالها إلى Upwork.");
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
 
   function update(key, value) {
     setFilters((current) => ({ ...current, [key]: value }));
@@ -323,6 +429,43 @@ function App() {
         <section className="status-card" aria-live="polite">
           <div className="status-icon">i</div><div><strong>حالة مصدر الوظائف</strong><p>{sourceMessage}</p></div>
         </section>
+
+
+        <section className="workspace-section" id="projects">
+          <div className="section-heading"><h2>إدارة المشاريع والمهام</h2><p>مساحة عمل خاصة بحسابك؛ لا يُرسل أي شيء إلى العميل دون موافقتك.</p></div>
+          <form className="save-search-form" onSubmit={createProject}>
+            <input value={projectTitle} onChange={(e) => setProjectTitle(e.target.value)} placeholder="عنوان المشروع" required />
+            <input value={projectDescription} onChange={(e) => setProjectDescription(e.target.value)} placeholder="وصف مختصر (اختياري)" />
+            <button className="secondary-button" type="submit" disabled={!session}>إنشاء مشروع</button>
+          </form>
+          {projects.length === 0 ? <p className="empty-saved">لا توجد مشاريع محفوظة في حسابك.</p> :
+            <div className="saved-list">{projects.map((project) => <article className="saved-item" key={project.id}>
+              <div><strong>{project.title}</strong><p>{project.description}</p><small>الحالة: {project.status}</small>
+                {(projectTasks[project.id] || []).map((task) => <div className="saved-item" key={task.id}>
+                  <span>{task.title} — {task.status}</span>
+                  {task.status !== "done" && <button className="saved-delete" type="button" onClick={() => approveTask(project.id, task.id)}>اعتماد الإكمال</button>}
+                </div>)}
+                <form className="save-search-form" onSubmit={(e) => createTask(e, project.id)}>
+                  <input value={taskDrafts[project.id] || ""} onChange={(e) => setTaskDrafts((current) => ({ ...current, [project.id]: e.target.value }))} placeholder="مهمة جديدة" />
+                  <button className="secondary-button" type="submit">إضافة مهمة</button>
+                </form>
+              </div>
+            </article>)}</div>}
+        </section>
+
+        <section className="workspace-section" id="proposals">
+          <div className="section-heading"><h2>مسودات عروض التقديم</h2><p>اكتب العرض بالإنجليزية واحتفظ بترجمته العربية للمراجعة. لا يوجد إرسال آلي.</p></div>
+          <form className="auth-form" onSubmit={createProposal}>
+            <input value={proposalTitle} onChange={(e) => setProposalTitle(e.target.value)} placeholder="عنوان الفرصة" required />
+            <textarea value={proposalEnglish} onChange={(e) => setProposalEnglish(e.target.value)} placeholder="Cover letter (English)" rows="5" />
+            <textarea value={proposalArabic} onChange={(e) => setProposalArabic(e.target.value)} placeholder="الترجمة العربية للمراجعة" rows="5" />
+            <button className="secondary-button" type="submit" disabled={!session}>حفظ المسودة</button>
+          </form>
+          <div className="saved-list">{proposals.map((proposal) => <article className="saved-item" key={proposal.id}>
+            <div><strong>{proposal.title}</strong><small>الحالة: {proposal.status}</small><p>{proposal.cover_letter_en}</p></div>
+          </article>)}</div>
+        </section>
+        {workspaceMessage && <p className="status-card" role="status">{workspaceMessage}</p>}
 
         <section className="next-steps">
           <div><span className="step-number">02</span><h3>تحليل الفرص</h3><p>مطابقة الخبرة، قابلية التنفيذ، مساهمة AI، التدخل البشري والجدوى.</p></div>
