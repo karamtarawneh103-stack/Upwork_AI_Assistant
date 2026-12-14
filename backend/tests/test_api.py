@@ -209,5 +209,22 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
 
+    def test_agent_heartbeat_is_scoped_to_active_owned_device(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked = Mock(status_code=200, content=b'[{"id":"device-1","last_seen_at":"2026-12-14T00:00:00Z"}]')
+        mocked.json.return_value = [{"id": "device-1", "last_seen_at": "2026-12-14T00:00:00Z"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", return_value=mocked) as request:
+            response = self.client.post(
+                "/api/v1/agent-devices/device-1/heartbeat",
+                headers={"Authorization": "Bearer user-token"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.call_args.kwargs["method"], "PATCH")
+        self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
+        self.assertEqual(request.call_args.kwargs["params"]["revoked_at"], "is.null")
+        self.assertIn("last_seen_at", request.call_args.kwargs["json"])
+
+
 if __name__ == "__main__":
     unittest.main()
