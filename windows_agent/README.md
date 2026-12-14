@@ -74,3 +74,19 @@ The first run registers this Windows device if needed. The companion then polls 
 
 The Upwork OAuth credentials remain managed locally by Codex. They are never copied to Supabase or Render. Search results are returned to the signed-in user's private workspace. The web UI does not fabricate results when the companion is offline.
 
+
+
+## Standalone Windows GUI executable
+
+GitHub Actions builds `UpworkAIConnector.exe` on Windows and publishes it as the
+`UpworkAIConnector-Windows-x64` workflow artifact. Download the artifact from the
+latest successful Application checks run and extract the ZIP. The executable
+provides the OAuth and app-account setup screens and keeps the local read-only
+search companion connected while it is open.
+
+Important: the GUI executable bundles Python and the companion code, so end users
+do not need Python, Git, or a repository checkout. The official Codex CLI remains
+a separate prerequisite because Upwork OAuth is performed by that locally
+authenticated official client; the app does not collect Upwork passwords or
+store Upwork OAuth tokens in the cloud. The GUI opens the official authorization
+page and guides the user through the redirect step.
