@@ -153,7 +153,8 @@ function App() {
         apiRequest("/api/v1/my-opportunities")
       ]);
       setProjects(projectRows || []);
-      setProposals(proposalRows || []);\n      setLocalOpportunities(opportunityRows || []);
+      setProposals(proposalRows || []);
+      setLocalOpportunities(opportunityRows || []);
       if (profileRow) setProfile({
         display_name: profileRow.display_name || "",
         experience_level: profileRow.experience_level || "",
