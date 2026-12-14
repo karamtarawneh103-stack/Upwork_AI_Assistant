@@ -5,6 +5,7 @@ reads browser cookies or handles Upwork passwords/tokens.
 """
 from __future__ import annotations
 
+import json
 import os
 import queue
 import re
@@ -183,19 +184,31 @@ class AssistantSetup(tk.Tk):
             token = response.json().get("access_token")
             if not token:
                 raise RuntimeError("لم يُرجع نظام المصادقة رمز جلسة صالحاً.")
+            APP_DIR.mkdir(parents=True, exist_ok=True)
+            headers = {"Authorization": f"Bearer {token}"}
             with httpx.Client(base_url=API_URL, timeout=25) as client:
-                devices = client.post("/api/v1/agent-devices", headers={"Authorization": f"Bearer {token}"},
-                                      json={"device_name": os.getenv("COMPUTERNAME", "Windows device")})
-                if devices.status_code >= 400:
-                    raise RuntimeError(f"تعذر تسجيل الجهاز في التطبيق ({devices.status_code}).")
-                data = devices.json()
-                if not isinstance(data, list) or not data:
-                    raise RuntimeError("لم يُرجع الخادم جهازاً مسجلاً.")
-                device_id = data[0]["id"]
-                heartbeat = client.post(f"/api/v1/agent-devices/{device_id}/heartbeat",
-                                         headers={"Authorization": f"Bearer {token}"})
+                saved = {}
+                try:
+                    saved = json.loads(DEVICE_FILE.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    saved = {}
+                device_id = saved.get("device_id") if isinstance(saved, dict) else None
+                heartbeat = None
+                if isinstance(device_id, str) and device_id:
+                    heartbeat = client.post(f"/api/v1/agent-devices/{device_id}/heartbeat", headers=headers)
+                if heartbeat is None or heartbeat.status_code >= 400:
+                    devices = client.post("/api/v1/agent-devices", headers=headers,
+                                          json={"device_name": os.getenv("COMPUTERNAME", "Windows device")})
+                    if devices.status_code >= 400:
+                        raise RuntimeError(f"تعذر تسجيل الجهاز في التطبيق ({devices.status_code}).")
+                    data = devices.json()
+                    if not isinstance(data, list) or not data:
+                        raise RuntimeError("لم يُرجع الخادم جهازاً مسجلاً.")
+                    device_id = data[0]["id"]
+                    DEVICE_FILE.write_text(json.dumps({"device_id": device_id}, indent=2), encoding="utf-8")
+                    heartbeat = client.post(f"/api/v1/agent-devices/{device_id}/heartbeat", headers=headers)
                 if heartbeat.status_code >= 400:
-                    raise RuntimeError("تم تسجيل الجهاز لكن تعذر تأكيد الاتصال.")
+                    raise RuntimeError("تعذر تأكيد اتصال الجهاز المسجل.")
             self.app_token = token
             self.device_id = device_id
             self.events.put(("connected", "تم تسجيل الدخول وتسجيل هذا الجهاز بنجاح."))
