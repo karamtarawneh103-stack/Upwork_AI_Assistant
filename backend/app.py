@@ -358,6 +358,62 @@ def finish_agent_sync(
     )
 
 
+
+class LocalOpportunityInput(BaseModel):
+    title: str = Field(min_length=1, max_length=500)
+    description: str = Field(default="", max_length=30000)
+    original_payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class LocalOpportunityBatch(BaseModel):
+    records: list[LocalOpportunityInput] = Field(min_length=1, max_length=50)
+
+
+@app.get("/api/v1/my-opportunities")
+def get_my_opportunities(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Return only records manually entered by the signed-in user."""
+    return _supabase_rest_request(
+        "GET", "opportunities", token,
+        params={
+            "select": "id,source_type,external_id,title,description,original_payload,fetched_at,created_at",
+            "user_id": f"eq.{claims['sub']}",
+            "source_type": "eq.user_local",
+            "order": "created_at.desc",
+            "limit": str(page_size),
+            "offset": str((page - 1) * page_size),
+        },
+    )
+
+
+@app.post("/api/v1/my-opportunities/import", status_code=201)
+def import_local_opportunities(
+    payload: LocalOpportunityBatch,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Import explicitly user-provided records; never label them as live Upwork data."""
+    records = []
+    for item in payload.records:
+        records.append({
+            "user_id": claims["sub"],
+            "source_type": "user_local",
+            "title": item.title.strip(),
+            "description": item.description,
+            "original_payload": item.original_payload,
+        })
+    return _supabase_rest_request(
+        "POST", "opportunities", token,
+        params={"select": "id,source_type,title,created_at"},
+        json_body=records,
+        prefer="return=representation",
+    )
+
+
 @app.get("/api/v1/opportunities")
 def list_opportunities(
     q: str | None = Query(default=None, max_length=200),
