@@ -66,6 +66,11 @@ function App() {
   const [clientMessage, setClientMessage] = useState("");
   const [clientMessages, setClientMessages] = useState([]);
   const [clientAnalysis, setClientAnalysis] = useState("");
+  const [agentDevices, setAgentDevices] = useState([]);
+  const [agentJobs, setAgentJobs] = useState([]);
+  const [selectedAgentDeviceId, setSelectedAgentDeviceId] = useState("");
+  const [agentSearchQuery, setAgentSearchQuery] = useState("");
+  const [agentJobBusy, setAgentJobBusy] = useState(false);
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/api/health`)
@@ -150,6 +155,9 @@ function App() {
       setProposals([]);
       setLocalOpportunities([]);
       setClients([]);
+      setAgentDevices([]);
+      setAgentJobs([]);
+      setSelectedAgentDeviceId("");
       setProjectTasks({});
       return;
     }
@@ -165,6 +173,23 @@ function App() {
       setProposals(proposalRows || []);
       setLocalOpportunities(opportunityRows || []);
       setClients(clientRows || []);
+      try {
+        const [deviceRows, jobRows] = await Promise.all([
+          apiRequest("/api/v1/agent-devices"),
+          apiRequest("/api/v1/agent-jobs")
+        ]);
+        setAgentDevices(deviceRows || []);
+        setAgentJobs(jobRows || []);
+        setSelectedAgentDeviceId((current) =>
+          current && (deviceRows || []).some((device) => device.id === current)
+            ? current
+            : (deviceRows || []).find((device) => !device.revoked_at)?.id || ""
+        );
+      } catch (agentError) {
+        setAgentDevices([]);
+        setAgentJobs([]);
+        setWorkspaceMessage(agentError.message);
+      }
       if (profileRow) setProfile({
         display_name: profileRow.display_name || "",
         experience_level: profileRow.experience_level || "",
@@ -272,6 +297,46 @@ function App() {
   }
 
 
+
+  async function createAgentSearch(event) {
+    event.preventDefault();
+    if (!selectedAgentDeviceId) {
+      setWorkspaceMessage("سجّل Windows Agent في حسابك أولاً حتى يمكن تنفيذ البحث عبر Upwork MCP.");
+      return;
+    }
+    setAgentJobBusy(true);
+    try {
+      const skills = filters.skills.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 10);
+      const created = await apiRequest("/api/v1/agent-jobs", {
+        method: "POST",
+        body: JSON.stringify({
+          device_id: selectedAgentDeviceId,
+          query: agentSearchQuery.trim() || null,
+          skills,
+          job_type: filters.payment_type || null,
+          experience_level: filters.experience_level === "entry" ? "entry_level" : filters.experience_level || null,
+          mode: filters.sort_by === "newest" ? "most_recent" : "best_match"
+        })
+      });
+      setWorkspaceMessage("أُرسل طلب البحث إلى Windows Agent. اترك البرنامج المحلي متصلاً حتى تظهر النتيجة.");
+      const rows = await apiRequest("/api/v1/agent-jobs");
+      setAgentJobs(rows || []);
+      if (created?.[0]?.id) setWorkspaceMessage("طلب البحث في قائمة الانتظار: " + created[0].id);
+    } catch (error) {
+      setWorkspaceMessage(error.message);
+    } finally {
+      setAgentJobBusy(false);
+    }
+  }
+
+  async function refreshAgentJobs() {
+    try {
+      const rows = await apiRequest("/api/v1/agent-jobs");
+      setAgentJobs(rows || []);
+    } catch (error) {
+      setWorkspaceMessage(error.message);
+    }
+  }
 
   async function createClient(event) {
     event.preventDefault();
@@ -609,6 +674,39 @@ function App() {
 
 
 
+
+        <section className="workspace-section" id="upwork-mcp">
+          <div className="section-heading">
+            <h2>البحث المباشر عبر Upwork MCP</h2>
+            <p>يُنفَّذ الطلب على جهاز Windows المتصل بحساب Upwork عبر OAuth الرسمي. لا تُرسل بيانات تسجيل Upwork أو رموز OAuth إلى الخادم.</p>
+          </div>
+          <form className="save-search-form" onSubmit={createAgentSearch}>
+            <select aria-label="جهاز Windows المتصل" value={selectedAgentDeviceId} onChange={(event) => setSelectedAgentDeviceId(event.target.value)}>
+              <option value="">اختر جهاز Windows مسجلاً</option>
+              {agentDevices.filter((device) => !device.revoked_at).map((device) =>
+                <option key={device.id} value={device.id}>{device.device_name}</option>
+              )}
+            </select>
+            <input value={agentSearchQuery} onChange={(event) => setAgentSearchQuery(event.target.value)} placeholder="كلمات البحث في Upwork" />
+            <button className="primary-button" type="submit" disabled={!session || !selectedAgentDeviceId || agentJobBusy}>
+              {agentJobBusy ? "جارٍ إرسال الطلب..." : "إرسال بحث إلى الجهاز"}
+            </button>
+            <button className="text-button" type="button" onClick={refreshAgentJobs} disabled={!session}>تحديث النتائج</button>
+          </form>
+          {!agentDevices.some((device) => !device.revoked_at) &&
+            <p className="empty-saved">لم يُسجَّل جهاز Windows بعد. يجب تشغيل Windows Agent وتسجيله أولاً.</p>}
+          <div className="saved-list">
+            {agentJobs.map((job) => <article className="saved-item" key={job.id}>
+              <div>
+                <strong>بحث Upwork · {job.status}</strong>
+                <small>{job.created_at ? new Date(job.created_at).toLocaleString() : ""}</small>
+                {job.error_message && <p>{job.error_message}</p>}
+                {job.status === "completed" && job.result_payload &&
+                  <pre className="agent-result">{JSON.stringify(job.result_payload, null, 2)}</pre>}
+              </div>
+            </article>)}
+          </div>
+        </section>
 
         <section className="workspace-section" id="clients">
           <div className="section-heading"><h2>العملاء والمحادثات</h2><p>سجل الرسائل التي تدخلها بنفسك، واطلب تحليلاً أو رداً مقترحاً للمراجعة. لا توجد رسائل آلية.</p></div>
