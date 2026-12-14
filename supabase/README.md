@@ -1,26 +1,24 @@
 # Supabase database schema
 
-This directory contains the initial SQL schema for the web application.
+This directory contains migrations for the dedicated Upwork AI Assistant Supabase project.
 
-## Important separation
+## Project separation
 
-Create a **separate Supabase project for Upwork AI Assistant** inside the existing Supabase account if/when provisioning is approved. Do not place these tables in the Facebook Reels project's database.
+The Upwork application uses its own Supabase project. Do not apply these migrations to the Facebook Reels project or reuse its tables.
 
-## Applying the migration
+## Applied migrations
 
-1. Confirm the target Supabase project is dedicated to Upwork AI Assistant.
-2. Review `migrations/202612140001_initial_web_schema.sql`.
-3. Apply it using the Supabase SQL Editor or the Supabase CLI migration workflow.
-4. Verify RLS is enabled on every table and test with two distinct authenticated users.
+- `202612140001_initial_web_schema.sql`: creates profiles, saved searches, opportunities, Windows agent devices, and sync-run metadata; enables RLS and user ownership policies.
+- `202612140002_restrict_profile_trigger_function.sql`: revokes direct Data API execution of the SECURITY DEFINER profile-creation trigger function from PUBLIC, anon, and authenticated. The Auth trigger continues to invoke it when a user is created.
 
-## Included tables
+Both migrations have been applied to the dedicated Upwork project. The database currently contains the five expected tables, each with RLS enabled. The Supabase security advisor was rerun after the second migration and returned no findings.
+
+## Tables
 
 - `profiles`: minimal user profile metadata tied to Supabase Auth.
 - `saved_searches`: per-user search criteria.
 - `opportunities`: source-labelled live Upwork records or explicitly user-entered local records.
-- `agent_devices`: registered Windows Agent devices, without storing browser cookies or Upwork session secrets.
-- `agent_sync_runs`: synchronization status and counts.
+- `agent_devices`: registered Windows Agent devices; no browser cookies or Upwork session secrets are stored.
+- `agent_sync_runs`: synchronization status, timestamps, and record counts.
 
-Every user-owned table has Row Level Security policies tied to `auth.uid()`. The migration has **not** been applied to a live Supabase project and is not proof of deployed authentication or database connectivity.
-
-Saved searches currently in the web browser are local to that browser. They are not yet synchronized with this schema.
+All user-owned table policies are scoped to `auth.uid()`. This database setup does not, by itself, prove that the Windows Agent has completed a real data transfer. Two-user isolation and real signed-in API acceptance tests remain required.
