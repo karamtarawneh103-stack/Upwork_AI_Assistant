@@ -5,10 +5,12 @@ import os
 from functools import lru_cache
 from typing import Any
 
+import httpx
 import jwt
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
 from jwt import PyJWKClient
 from jwt.exceptions import InvalidTokenError
 
@@ -102,6 +104,118 @@ def current_user(claims: dict[str, Any] = Depends(get_current_user)) -> dict[str
         "email": claims.get("email"),
         "role": claims.get("role"),
     }
+
+
+
+def _supabase_rest_request(method: str, path: str, token: str, *, params: dict | None = None, json_body: dict | None = None, prefer: str | None = None) -> Any:
+    """Call Supabase PostgREST as the signed-in user so database RLS remains authoritative."""
+    project_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    publishable_key = os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
+    if not project_url or not publishable_key:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "database_not_configured", "message": "Supabase server connection settings are missing."},
+        )
+    headers = {
+        "apikey": publishable_key,
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    if prefer:
+        headers["Prefer"] = prefer
+    try:
+        response = httpx.request(
+            method,
+            f"{project_url}/rest/v1/{path}",
+            headers=headers,
+            params=params,
+            json=json_body,
+            timeout=10.0,
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "database_unavailable", "message": "Could not reach the Supabase database."},
+        ) from exc
+    if response.status_code in (401, 403):
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "database_access_denied", "message": "Supabase denied this user-scoped database operation."},
+        )
+    if response.status_code >= 400:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "database_request_failed", "message": "The Supabase database request failed."},
+        )
+    if response.status_code == 204 or not response.content:
+        return None
+    return response.json()
+
+
+class SavedSearchCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    filters: dict[str, Any] = Field(default_factory=dict)
+
+
+def _access_token(credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> str:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "missing_access_token", "message": "A Supabase access token is required."},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return credentials.credentials
+
+
+@app.get("/api/v1/saved-searches")
+def get_saved_searches(
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """List only the signed-in user's searches; Supabase RLS is enforced on the forwarded JWT."""
+    return _supabase_rest_request(
+        "GET",
+        "saved_searches",
+        token,
+        params={
+            "select": "id,name,filters,created_at,updated_at",
+            "order": "updated_at.desc",
+            "user_id": f"eq.{claims['sub']}",
+        },
+    )
+
+
+@app.post("/api/v1/saved-searches", status_code=201)
+def create_saved_search(
+    payload: SavedSearchCreate,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Create a saved search owned by the verified user, never by a client-supplied user_id."""
+    return _supabase_rest_request(
+        "POST",
+        "saved_searches",
+        token,
+        params={"select": "id,name,filters,created_at,updated_at"},
+        json_body={"user_id": claims["sub"], "name": payload.name.strip(), "filters": payload.filters},
+        prefer="return=representation",
+    )
+
+
+@app.delete("/api/v1/saved-searches/{search_id}", status_code=204)
+def remove_saved_search(
+    search_id: str,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> None:
+    """Delete only a row owned by the verified user; RLS independently checks ownership."""
+    _supabase_rest_request(
+        "DELETE",
+        "saved_searches",
+        token,
+        params={"id": f"eq.{search_id}", "user_id": f"eq.{claims['sub']}"},
+        prefer="return=minimal",
+    )
 
 
 @app.get("/api/v1/opportunities")
