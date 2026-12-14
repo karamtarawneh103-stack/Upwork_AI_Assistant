@@ -47,7 +47,7 @@ Import a user-provided JSON file:
 py windows_agent/agent.py --sync-json .\\my-opportunities.json
 ```
 
-The access token is entered interactively each time and is not persisted. After Render is connected, supply its API base URL with `UPWORK_API_BASE_URL` or `--api-url`.
+The Agent signs in directly to the dedicated Supabase Auth endpoint. The email and password are entered interactively; the password and returned access token remain in memory and are never persisted. After Render is connected, supply its API base URL with `UPWORK_API_BASE_URL` or `--api-url`.
 
 ## JSON format
 
