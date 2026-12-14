@@ -29,7 +29,7 @@ function readLocalSearches() {
 function App() {
   const [health, setHealth] = useState("checking");
   const [filters, setFilters] = useState(initialFilters);
-  const [savedSearches, setSavedSearches] = useState(readLocalSearches);
+  const [savedSearches, setSavedSearches] = useState(() => supabase ? [] : readLocalSearches());
   const [savedSearchName, setSavedSearchName] = useState("");
   const [sourceMessage, setSourceMessage] = useState("جارٍ التحقق من اتصال الخدمة...");
   const [loading, setLoading] = useState(false);
@@ -77,8 +77,12 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!supabase || !session?.user) {
-      if (!supabase) setSavedSearches(readLocalSearches());
+    if (!supabase) {
+      setSavedSearches(readLocalSearches());
+      return;
+    }
+    if (!session?.user) {
+      setSavedSearches([]);
       return;
     }
     let active = true;
