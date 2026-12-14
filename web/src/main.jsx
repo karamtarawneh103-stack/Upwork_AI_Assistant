@@ -201,14 +201,14 @@ function App() {
       `Skills: ${profile.skills}`,
       `Profile summary (English): ${profile.profile_summary_en}`,
       `Profile summary (Arabic): ${profile.profile_summary_ar}`
-    ].join("\\n");
+    ].join("\n");
     try {
       const result = await apiRequest("/api/v1/ai/draft-proposal", {
         method: "POST",
         body: JSON.stringify({
           title: proposalTitle,
           description: proposalDescription,
-          verified_profile_facts: facts
+          user_supplied_profile_facts: facts
         })
       });
       setProposalEnglish(result.draft_for_review);
