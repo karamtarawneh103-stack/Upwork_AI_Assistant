@@ -55,6 +55,10 @@ function App() {
   const [workspaceMessage, setWorkspaceMessage] = useState("");
   const [profile, setProfile] = useState({ display_name: "", experience_level: "", english_level: "", has_certifications: "", service_categories: "", skills: "", profile_summary_en: "", profile_summary_ar: "" });
   const [profileBusy, setProfileBusy] = useState(false);
+  const [localOpportunities, setLocalOpportunities] = useState([]);
+  const [localOpportunityTitle, setLocalOpportunityTitle] = useState("");
+  const [localOpportunityDescription, setLocalOpportunityDescription] = useState("");
+  const [opportunityAnalysis, setOpportunityAnalysis] = useState({});
 
   useEffect(() => {
     fetch("/api/health")
@@ -141,13 +145,13 @@ function App() {
       return;
     }
     try {
-      const [projectRows, proposalRows, profileRow] = await Promise.all([
+      const [projectRows, proposalRows, profileRow, opportunityRows] = await Promise.all([
         apiRequest("/api/v1/projects"),
         apiRequest("/api/v1/proposals"),
         apiRequest("/api/v1/profile")
       ]);
       setProjects(projectRows || []);
-      setProposals(proposalRows || []);
+      setProposals(proposalRows || []);\n      setLocalOpportunities(opportunityRows || []);
       if (profileRow) setProfile({
         display_name: profileRow.display_name || "",
         experience_level: profileRow.experience_level || "",
@@ -252,6 +256,41 @@ function App() {
       });
       await loadWorkspace();
     } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
+
+  async function addLocalOpportunity(event) {
+    event.preventDefault();
+    try {
+      await apiRequest("/api/v1/my-opportunities/import", {
+        method: "POST",
+        body: JSON.stringify({ records: [{
+          title: localOpportunityTitle,
+          description: localOpportunityDescription,
+          original_payload: { entered_via: "web_form", source_note: "User-entered content; not verified as live Upwork data." }
+        }] })
+      });
+      setLocalOpportunityTitle("");
+      setLocalOpportunityDescription("");
+      setWorkspaceMessage("حُفظت الفرصة كبيانات محلية أدخلها المستخدم، وليست مصنفة كبيانات حية.");
+      await loadWorkspace();
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
+  async function analyzeLocalOpportunity(item) {
+    try {
+      const result = await apiRequest("/api/v1/ai/analyze-opportunity", {
+        method: "POST",
+        body: JSON.stringify({ title: item.title, description: item.description || "" })
+      });
+      setOpportunityAnalysis((current) => ({ ...current, [item.id]: result.analysis_ar }));
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
+  function useOpportunityForProposal(item) {
+    setProposalTitle(item.title);
+    setProposalDescription(item.description || "");
+    setWorkspaceMessage("تم نقل بيانات الفرصة إلى نموذج العرض. راجعها وأكمل المعلومات المهنية قبل التوليد.");
   }
 
   async function createProposal(event) {
@@ -509,6 +548,25 @@ function App() {
           <div className="status-icon">i</div><div><strong>حالة مصدر الوظائف</strong><p>{sourceMessage}</p></div>
         </section>
 
+
+
+        <section className="workspace-section" id="local-opportunities">
+          <div className="section-heading"><h2>فرص العمل التي أدخلتها</h2><p>ألصق عنوان ووصف الوظيفة التي وصلت إليها بنفسك. تُحفظ كبيانات محلية ولا ندّعي أنها جُلبت مباشرة من Upwork.</p></div>
+          <form className="auth-form" onSubmit={addLocalOpportunity}>
+            <input value={localOpportunityTitle} onChange={(e) => setLocalOpportunityTitle(e.target.value)} placeholder="عنوان الوظيفة" required />
+            <textarea rows="5" value={localOpportunityDescription} onChange={(e) => setLocalOpportunityDescription(e.target.value)} placeholder="الوصف الأصلي للوظيفة" required />
+            <button className="secondary-button" type="submit" disabled={!session}>حفظ الفرصة في حسابي</button>
+          </form>
+          <div className="saved-list">{localOpportunities.map((item) => <article className="saved-item" key={item.id}>
+            <div><strong>{item.title}</strong><small>المصدر: إدخال محلي من المستخدم</small><p>{item.description}</p>
+              <div className="form-actions">
+                <button type="button" className="secondary-button" onClick={() => analyzeLocalOpportunity(item)} disabled={!session}>تحليل بمساعدة AI</button>
+                <button type="button" className="text-button" onClick={() => useOpportunityForProposal(item)}>إعداد عرض لهذه الفرصة</button>
+              </div>
+              {opportunityAnalysis[item.id] && <div className="status-card"><p>{opportunityAnalysis[item.id]}</p></div>}
+            </div>
+          </article>)}</div>
+        </section>
 
         <section className="workspace-section" id="projects">
           <div className="section-heading"><h2>إدارة المشاريع والمهام</h2><p>مساحة عمل خاصة بحسابك؛ لا يُرسل أي شيء إلى العميل دون موافقتك.</p></div>
