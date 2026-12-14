@@ -427,15 +427,16 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         from fastapi import HTTPException
         with patch("backend.app.verify_access_token", return_value=claims):
-            with patch("backend.app.generate_text", side_effect=HTTPException(
-                status_code=503,
-                detail={"code": "ai_provider_not_configured", "message": "not configured"},
-            )):
-                response = self.client.post(
-                    "/api/v1/ai/analyze-opportunity",
-                    headers={"Authorization": "Bearer user-token"},
-                    json={"title": "Research", "description": "Analyze public data"},
-                )
+            with patch("backend.app._verified_profile_facts", return_value="لا يوجد ملف مهني محفوظ لهذا المستخدم حتى الآن."):
+                with patch("backend.app.generate_text", side_effect=HTTPException(
+                    status_code=503,
+                    detail={"code": "ai_provider_not_configured", "message": "not configured"},
+                )):
+                    response = self.client.post(
+                        "/api/v1/ai/analyze-opportunity",
+                        headers={"Authorization": "Bearer user-token"},
+                        json={"title": "Research", "description": "Analyze public data"},
+                    )
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"]["code"], "ai_provider_not_configured")
 
