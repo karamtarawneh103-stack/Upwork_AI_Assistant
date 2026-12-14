@@ -1,6 +1,6 @@
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
@@ -69,6 +69,60 @@ class ApiFoundationTests(unittest.TestCase):
             "email": "person@example.com",
             "role": "authenticated",
         })
+
+
+    def test_saved_searches_are_fetched_with_verified_user_token(self):
+        claims = {"sub": "user-abc", "role": "authenticated"}
+        response_body = [{"id": "search-1", "name": "Python", "filters": {"q": "Python"}}]
+        mocked_response = Mock(status_code=200, content=b'[{"id":"search-1","name":"Python","filters":{"q":"Python"}}]')
+        mocked_response.json.return_value = response_body
+        with patch("backend.app.verify_access_token", return_value=claims), \
+             patch("backend.app.httpx.request", return_value=mocked_response) as request:
+            response = self.client.get("/api/v1/saved-searches", headers={"Authorization": "Bearer user-token"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), response_body)
+        self.assertEqual(request.call_args.kwargs["headers"]["Authorization"], "Bearer user-token")
+        self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.user-abc")
+
+    def test_create_saved_search_uses_verified_user_not_client_user_id(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        returned = [{"id": "new-id", "name": "Research", "filters": {"q": "AI"}}]
+        mocked_response = Mock(status_code=201, content=b'[{"id":"new-id","name":"Research","filters":{"q":"AI"}}]')
+        mocked_response.json.return_value = returned
+        with patch("backend.app.verify_access_token", return_value=claims), \
+             patch("backend.app.httpx.request", return_value=mocked_response) as request:
+            response = self.client.post(
+                "/api/v1/saved-searches",
+                headers={"Authorization": "Bearer user-token"},
+                json={"name": " Research ", "filters": {"q": "AI"}, "user_id": "attacker-user"},
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(request.call_args.kwargs["json"]["user_id"], "verified-user")
+        self.assertEqual(request.call_args.kwargs["json"]["name"], "Research")
+
+    def test_delete_saved_search_is_scoped_to_verified_user(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked_response = Mock(status_code=204, content=b"")
+        with patch("backend.app.verify_access_token", return_value=claims), \
+             patch("backend.app.httpx.request", return_value=mocked_response) as request:
+            response = self.client.delete(
+                "/api/v1/saved-searches/search-123",
+                headers={"Authorization": "Bearer user-token"},
+            )
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
+        self.assertEqual(request.call_args.kwargs["params"]["id"], "eq.search-123")
+
+    def test_saved_search_api_requires_database_configuration(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        with patch("backend.app.verify_access_token", return_value=claims), \
+             patch.dict(os.environ, {"SUPABASE_URL": "https://example.supabase.co"}, clear=True):
+            response = self.client.get(
+                "/api/v1/saved-searches",
+                headers={"Authorization": "Bearer user-token"},
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"]["code"], "database_not_configured")
 
     def test_opportunities_endpoint_still_never_fabricates_data(self):
         response = self.client.get("/api/v1/opportunities", params={"q": "Python"})
