@@ -138,5 +138,76 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(response.json()["detail"]["source"], "unavailable")
 
 
+    def test_agent_device_registration_uses_verified_user(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked = Mock(status_code=201, content=b'[{"id":"device-1","device_name":"Work PC"}]')
+        mocked.json.return_value = [{"id": "device-1", "device_name": "Work PC"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", return_value=mocked) as request:
+            response = self.client.post(
+                "/api/v1/agent-devices",
+                headers={"Authorization": "Bearer user-token"},
+                json={"device_name": " Work PC ", "user_id": "attacker-user"},
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(request.call_args.kwargs["json"]["user_id"], "verified-user")
+        self.assertEqual(request.call_args.kwargs["json"]["device_name"], "Work PC")
+
+    def test_agent_sync_requires_active_owned_device(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        device_lookup = Mock(status_code=200, content=b"[]")
+        device_lookup.json.return_value = []
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", return_value=device_lookup):
+            response = self.client.post(
+                "/api/v1/agent-sync-runs",
+                headers={"Authorization": "Bearer user-token"},
+                json={"device_id": "other-users-device"},
+            )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["detail"]["code"], "agent_device_not_found")
+
+    def test_agent_sync_start_creates_user_scoped_run(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        active_device = Mock(status_code=200, content=b'[{"id":"device-1"}]')
+        active_device.json.return_value = [{"id": "device-1"}]
+        created_run = Mock(status_code=201, content=b'[{"id":"run-1","status":"running"}]')
+        created_run.json.return_value = [{"id": "run-1", "status": "running"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", side_effect=[active_device, created_run]) as request:
+            response = self.client.post(
+                "/api/v1/agent-sync-runs",
+                headers={"Authorization": "Bearer user-token"},
+                json={"device_id": "device-1"},
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(request.call_args_list[1].kwargs["json"]["user_id"], "verified-user")
+        self.assertEqual(request.call_args_list[1].kwargs["json"]["status"], "running")
+
+    def test_agent_sync_finish_only_updates_running_owned_run(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked = Mock(status_code=200, content=b'[{"id":"run-1","status":"completed"}]')
+        mocked.json.return_value = [{"id": "run-1", "status": "completed"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", return_value=mocked) as request:
+            response = self.client.patch(
+                "/api/v1/agent-sync-runs/run-1",
+                headers={"Authorization": "Bearer user-token"},
+                json={"status": "completed", "records_received": 12},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
+        self.assertEqual(request.call_args.kwargs["params"]["status"], "eq.running")
+        self.assertEqual(request.call_args.kwargs["json"]["records_received"], 12)
+
+    def test_agent_sync_finish_rejects_non_terminal_status(self):
+        response = self.client.patch(
+            "/api/v1/agent-sync-runs/run-1",
+            headers={"Authorization": "Bearer user-token"},
+            json={"status": "running", "records_received": 0},
+        )
+        self.assertEqual(response.status_code, 422)
+
+
 if __name__ == "__main__":
     unittest.main()
