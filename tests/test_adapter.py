@@ -73,6 +73,31 @@ class AdapterSafetyTests(unittest.TestCase):
             result = resolve_codex_executable(root / "app", bundled_dir=root / "missing",
                 path_lookup=lambda _: None, local_app_data=root / "local", home=root / "home")
             self.assertEqual(result, str(exe))
+    def test_codex_jsonl_parser_supports_direct_item_text_and_response_output(self):
+        import json
+        payload = "\\n".join([
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "account list result"}}),
+            json.dumps({"type": "turn.completed", "output_text": "completed"}),
+        ])
+        self.assertEqual(CodexMCPAdapter._last_assistant_text(payload),
+                         "account list result\\ncompleted")
+
+    def test_jsonl_diagnostics_report_structure_without_payload(self):
+        import json
+        payload = json.dumps({"type": "item.completed",
+                              "item": {"type": "mcp_tool_call", "arguments": {"secret": "private"}}})
+        summary = CodexMCPAdapter._jsonl_diagnostics(payload)
+        self.assertIn("item.completed", summary)
+        self.assertIn("mcp_tool_call", summary)
+        self.assertNotIn("private", summary)
+
+    def test_safe_diagnostic_redacts_urls_and_credential_values(self):
+        value = CodexMCPAdapter._safe_diagnostic(
+            "failed https://example.com/callback?code=secret access_token=abc123")
+        self.assertNotIn("example.com", value)
+        self.assertNotIn("secret", value)
+        self.assertNotIn("abc123", value)
+
     def test_missing_codex_is_reported(self):
         adapter = CodexMCPAdapter(executable=None)
         adapter.executable = None
