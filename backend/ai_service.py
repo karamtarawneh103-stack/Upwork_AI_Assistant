@@ -77,15 +77,22 @@ def generate_text(*, system_instruction: str, user_input: str, max_output_tokens
     output_text = data.get("output_text")
     if isinstance(output_text, str) and output_text.strip():
         return output_text.strip()
+    # Interactions API responses expose model output in "steps" (type
+    # "model_output"); retain "output" parsing for compatible response variants.
+    response_items = data.get("steps")
+    if not isinstance(response_items, list):
+        response_items = data.get("output", [])
     fragments: list[str] = []
-    for item in data.get("output", []):
+    for item in response_items:
         if not isinstance(item, dict):
             continue
         if item.get("type") == "text" and isinstance(item.get("text"), str):
             fragments.append(item["text"])
-        for content in item.get("content", []) if isinstance(item.get("content"), list) else []:
-            if isinstance(content, dict) and content.get("type") == "text" and isinstance(content.get("text"), str):
-                fragments.append(content["text"])
+        content_items = item.get("content", [])
+        if isinstance(content_items, list):
+            for content in content_items:
+                if isinstance(content, dict) and content.get("type") == "text" and isinstance(content.get("text"), str):
+                    fragments.append(content["text"])
     result = "\n".join(fragment for fragment in fragments if fragment.strip()).strip()
     if not result:
         raise HTTPException(
