@@ -235,6 +235,21 @@ class AgentSyncFinish(BaseModel):
     message: str | None = Field(default=None, max_length=1000)
 
 
+class AgentJobSearchRequest(BaseModel):
+    device_id: str
+    query: str | None = Field(default=None, max_length=250)
+    skills: list[str] = Field(default_factory=list, max_length=10)
+    job_type: str | None = Field(default=None, pattern="^(hourly|fixed)$")
+    experience_level: str | None = Field(default=None, pattern="^(entry_level|intermediate|expert)$")
+    mode: str = Field(default="best_match", pattern="^(best_match|most_recent)$")
+
+
+class AgentJobFinish(BaseModel):
+    status: str = Field(pattern="^(completed|failed|cancelled)$")
+    result_payload: dict[str, Any] = Field(default_factory=dict)
+    error_message: str | None = Field(default=None, max_length=1000)
+
+
 @app.get("/api/v1/agent-devices")
 def list_agent_devices(
     token: str = Depends(_access_token),
@@ -301,6 +316,137 @@ def revoke_agent_device(
         json_body={"revoked_at": datetime.now(timezone.utc).isoformat()},
         prefer="return=minimal",
     )
+
+
+@app.post("/api/v1/agent-jobs", status_code=201)
+def create_agent_job(
+    payload: AgentJobSearchRequest,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Queue a read-only Upwork search for this user's active Windows companion."""
+    devices = _supabase_rest_request(
+        "GET", "agent_devices", token,
+        params={
+            "select": "id",
+            "id": f"eq.{payload.device_id}",
+            "user_id": f"eq.{claims['sub']}",
+            "revoked_at": "is.null",
+            "limit": "1",
+        },
+    )
+    if not devices:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "agent_device_not_found", "message": "No active device with this ID belongs to the signed-in user."},
+        )
+    params: dict[str, Any] = {"limit": 10}
+    if payload.query and payload.query.strip():
+        params["query"] = payload.query.strip()
+    if payload.skills:
+        params["skills"] = [skill.strip() for skill in payload.skills if skill.strip()][:10]
+    if payload.job_type:
+        params["job_type"] = payload.job_type
+    if payload.experience_level:
+        params["experience_level"] = payload.experience_level
+    has_filters = any(key in params for key in ("query", "skills", "job_type", "experience_level"))
+    request_payload = {
+        "tool": "find_jobs",
+        "arguments": {
+            "action": "search" if has_filters else "smart_search",
+            "params": params if has_filters else {"limit": 10, "mode": payload.mode},
+        },
+    }
+    return _supabase_rest_request(
+        "POST", "agent_jobs", token,
+        params={"select": "id,device_id,job_type,status,request_payload,created_at"},
+        json_body={
+            "user_id": claims["sub"],
+            "device_id": payload.device_id,
+            "job_type": "upwork_job_search",
+            "status": "pending",
+            "request_payload": request_payload,
+        },
+        prefer="return=representation",
+    )
+
+
+@app.get("/api/v1/agent-jobs")
+def list_agent_jobs(
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """List only this user's recent companion search jobs and their results."""
+    return _supabase_rest_request(
+        "GET", "agent_jobs", token,
+        params={
+            "select": "id,device_id,job_type,status,request_payload,result_payload,error_message,created_at,claimed_at,finished_at",
+            "user_id": f"eq.{claims['sub']}",
+            "order": "created_at.desc",
+            "limit": "30",
+        },
+    )
+
+
+@app.post("/api/v1/agent-devices/{device_id}/jobs/next")
+def claim_next_agent_job(
+    device_id: str,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Atomically claim the next queued job for this user's active device."""
+    devices = _supabase_rest_request(
+        "GET", "agent_devices", token,
+        params={
+            "select": "id",
+            "id": f"eq.{device_id}",
+            "user_id": f"eq.{claims['sub']}",
+            "revoked_at": "is.null",
+            "limit": "1",
+        },
+    )
+    if not devices:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "agent_device_not_found", "message": "No active device with this ID belongs to the signed-in user."},
+        )
+    return _supabase_rest_request(
+        "POST", "rpc/claim_next_agent_job", token,
+        json_body={"p_device_id": device_id},
+    )
+
+
+@app.patch("/api/v1/agent-jobs/{job_id}")
+def finish_agent_job(
+    job_id: str,
+    payload: AgentJobFinish,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Submit a completed read-only search result for the authenticated user's job."""
+    from datetime import datetime, timezone
+    result = _supabase_rest_request(
+        "PATCH", "agent_jobs", token,
+        params={
+            "id": f"eq.{job_id}",
+            "user_id": f"eq.{claims['sub']}",
+            "status": "eq.running",
+            "select": "id,status,finished_at",
+        },
+        json_body={
+            "status": payload.status,
+            "result_payload": payload.result_payload,
+            "error_message": payload.error_message,
+            "finished_at": datetime.now(timezone.utc).isoformat(),
+        },
+        prefer="return=representation",
+    )
+    if not result:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "agent_job_not_found", "message": "No running job with this ID belongs to the signed-in user."},
+        )
+    return result
 
 
 @app.post("/api/v1/agent-sync-runs", status_code=201)
