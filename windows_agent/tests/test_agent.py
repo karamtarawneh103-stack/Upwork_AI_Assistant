@@ -54,8 +54,8 @@ class WindowsAgentTests(unittest.TestCase):
             "status_code": 200,
             "json": lambda self: {"access_token": "temporary-access-token"},
         })()
-        with patch("builtins.input", return_value="person@example.com"), \\
-             patch("windows_agent.agent.getpass.getpass", return_value="password-value"), \\
+        with patch("builtins.input", return_value="person@example.com"), \
+             patch("windows_agent.agent.getpass.getpass", return_value="password-value"), \
              patch("windows_agent.agent.httpx.post", return_value=response) as post:
             from windows_agent.agent import authenticate_user
             token = authenticate_user()
