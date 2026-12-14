@@ -100,6 +100,10 @@ function App() {
   const [agentJobBusy, setAgentJobBusy] = useState(false);
 
   useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [activePage]);
+
+  useEffect(() => {
     fetch(`${API_BASE_URL}/api/health`)
       .then((response) => {
         if (!response.ok) throw new Error("تعذر الوصول إلى خدمة الموقع.");
