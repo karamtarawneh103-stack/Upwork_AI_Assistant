@@ -59,6 +59,12 @@ function App() {
   const [localOpportunityTitle, setLocalOpportunityTitle] = useState("");
   const [localOpportunityDescription, setLocalOpportunityDescription] = useState("");
   const [opportunityAnalysis, setOpportunityAnalysis] = useState({});
+  const [clients, setClients] = useState([]);
+  const [clientName, setClientName] = useState("");
+  const [selectedClientId, setSelectedClientId] = useState("");
+  const [clientMessage, setClientMessage] = useState("");
+  const [clientMessages, setClientMessages] = useState([]);
+  const [clientAnalysis, setClientAnalysis] = useState("");
 
   useEffect(() => {
     fetch("/api/health")
@@ -146,7 +152,7 @@ function App() {
       return;
     }
     try {
-      const [projectRows, proposalRows, profileRow, opportunityRows] = await Promise.all([
+      const [projectRows, proposalRows, profileRow, opportunityRows, clientRows] = await Promise.all([
         apiRequest("/api/v1/projects"),
         apiRequest("/api/v1/proposals"),
         apiRequest("/api/v1/profile"),
@@ -154,7 +160,7 @@ function App() {
       ]);
       setProjects(projectRows || []);
       setProposals(proposalRows || []);
-      setLocalOpportunities(opportunityRows || []);
+      setLocalOpportunities(opportunityRows || []);\n      setClients(clientRows || []);
       if (profileRow) setProfile({
         display_name: profileRow.display_name || "",
         experience_level: profileRow.experience_level || "",
@@ -261,6 +267,52 @@ function App() {
     } catch (error) { setWorkspaceMessage(error.message); }
   }
 
+
+
+  async function createClient(event) {
+    event.preventDefault();
+    try {
+      const rows = await apiRequest("/api/v1/clients", {
+        method: "POST", body: JSON.stringify({ display_name: clientName })
+      });
+      setClientName("");
+      await loadWorkspace();
+      if (rows?.[0]?.id) setSelectedClientId(rows[0].id);
+      setWorkspaceMessage("تم حفظ سجل العميل.");
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
+  async function loadClientMessages(clientId) {
+    setSelectedClientId(clientId);
+    setClientAnalysis("");
+    try {
+      setClientMessages(await apiRequest(`/api/v1/clients/${clientId}/messages`));
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
+  async function saveClientMessage(event) {
+    event.preventDefault();
+    if (!selectedClientId) return;
+    try {
+      await apiRequest(`/api/v1/clients/${selectedClientId}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ direction: "inbound", body_original: clientMessage })
+      });
+      setClientMessage("");
+      await loadClientMessages(selectedClientId);
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
+  async function analyzeClientMessage() {
+    if (!clientMessage.trim()) return;
+    try {
+      const result = await apiRequest("/api/v1/ai/analyze-client-message", {
+        method: "POST",
+        body: JSON.stringify({ body_original: clientMessage })
+      });
+      setClientAnalysis(result.analysis_and_reply);
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
 
   async function addLocalOpportunity(event) {
     event.preventDefault();
@@ -552,6 +604,30 @@ function App() {
         </section>
 
 
+
+
+        <section className="workspace-section" id="clients">
+          <div className="section-heading"><h2>العملاء والمحادثات</h2><p>سجل الرسائل التي تدخلها بنفسك، واطلب تحليلاً أو رداً مقترحاً للمراجعة. لا توجد رسائل آلية.</p></div>
+          <form className="save-search-form" onSubmit={createClient}>
+            <input value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="اسم العميل" required />
+            <button className="secondary-button" type="submit" disabled={!session}>إضافة عميل</button>
+          </form>
+          <div className="saved-list">{clients.map((client) => <div className="saved-item" key={client.id}>
+            <strong>{client.display_name}</strong>
+            <button type="button" className="text-button" onClick={() => loadClientMessages(client.id)}>فتح المحادثة</button>
+          </div>)}</div>
+          {selectedClientId && <form className="auth-form" onSubmit={saveClientMessage}>
+            <textarea rows="4" value={clientMessage} onChange={(e) => setClientMessage(e.target.value)} placeholder="ألصق رسالة العميل هنا" required />
+            <div className="form-actions">
+              <button className="secondary-button" type="submit">حفظ الرسالة الواردة</button>
+              <button className="text-button" type="button" onClick={analyzeClientMessage}>تحليل واقتراح رد</button>
+            </div>
+          </form>}
+          {clientAnalysis && <div className="status-card"><p>{clientAnalysis}</p></div>}
+          <div className="saved-list">{clientMessages.map((message) => <article className="saved-item" key={message.id}>
+            <div><small>{message.direction === "inbound" ? "واردة" : "صادرة مدخلة يدوياً"}</small><p>{message.body_original}</p></div>
+          </article>)}</div>
+        </section>
 
         <section className="workspace-section" id="local-opportunities">
           <div className="section-heading"><h2>فرص العمل التي أدخلتها</h2><p>ألصق عنوان ووصف الوظيفة التي وصلت إليها بنفسك. تُحفظ كبيانات محلية ولا ندّعي أنها جُلبت مباشرة من Upwork.</p></div>
