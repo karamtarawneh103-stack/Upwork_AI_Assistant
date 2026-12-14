@@ -141,6 +141,7 @@ function App() {
     if (!session?.access_token) {
       setProjects([]);
       setProposals([]);
+      setLocalOpportunities([]);
       setProjectTasks({});
       return;
     }
@@ -148,7 +149,8 @@ function App() {
       const [projectRows, proposalRows, profileRow, opportunityRows] = await Promise.all([
         apiRequest("/api/v1/projects"),
         apiRequest("/api/v1/proposals"),
-        apiRequest("/api/v1/profile")
+        apiRequest("/api/v1/profile"),
+        apiRequest("/api/v1/my-opportunities")
       ]);
       setProjects(projectRows || []);
       setProposals(proposalRows || []);\n      setLocalOpportunities(opportunityRows || []);
