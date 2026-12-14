@@ -5,6 +5,7 @@ import time
 import unittest
 
 from mcp_adapter import CodexMCPAdapter, _communicate_cancellable
+from codex_runtime import resolve_codex_executable
 
 
 class AdapterSafetyTests(unittest.TestCase):
@@ -46,6 +47,32 @@ class AdapterSafetyTests(unittest.TestCase):
         self.assertEqual(_classify_mcp_status("No MCP servers configured", 0), ("not_configured", "unknown"))
         self.assertEqual(_classify_mcp_status("upwork", 1), ("error", "unknown"))
 
+    def test_bundled_codex_runtime_is_extracted_and_preferred(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bundle = root / "bundle"
+            exe = bundle / "bin" / "codex.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"test executable")
+            result = resolve_codex_executable(root / "app", bundled_dir=bundle,
+                path_lookup=lambda _: None, local_app_data=root / "local", home=root / "home")
+            expected = root / "app" / "codex-runtime" / "bin" / "codex.exe"
+            self.assertEqual(result, str(expected))
+            self.assertTrue(expected.is_file())
+
+    def test_official_codex_install_location_is_checked(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            exe = root / "home" / ".codex" / "packages" / "standalone" / "current" / "bin" / "codex.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"test executable")
+            result = resolve_codex_executable(root / "app", bundled_dir=root / "missing",
+                path_lookup=lambda _: None, local_app_data=root / "local", home=root / "home")
+            self.assertEqual(result, str(exe))
     def test_missing_codex_is_reported(self):
         adapter = CodexMCPAdapter(executable=None)
         adapter.executable = None
