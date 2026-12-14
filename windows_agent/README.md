@@ -64,3 +64,22 @@ The Agent signs in directly to the dedicated Supabase Auth endpoint. The email a
 ```
 
 Maximum 50 records per import. The file is local input; it is not uploaded as a raw file, only the selected record fields are sent to the user's authenticated workspace.
+
+## Official Upwork MCP search bridge
+
+The companion can now poll the authenticated cloud queue for explicitly requested job searches:
+
+1. Install Python dependencies as shown above.
+2. Configure and complete the official Upwork MCP OAuth login with `LOGIN_UPWORK_CHROME.bat` (Codex CLI must be installed).
+3. Sign in to the Upwork AI Assistant using the same app account used in the browser.
+4. Run the companion against the deployed API:
+
+```powershell
+$env:UPWORK_API_BASE_URL = "https://upwork-ai-assistant-api-pvoy.onrender.com"
+py windows_agent/agent.py --poll
+```
+
+The first run registers this Windows device if needed. The companion then polls only jobs belonging to the signed-in app user and this device. It executes only the allowlisted `find_jobs` read actions (`search` and `smart_search`) through the locally authenticated Codex/Upwork MCP connection. Stop polling with Ctrl+C.
+
+The Upwork OAuth credentials remain managed locally by Codex. They are never copied to Supabase or Render. Search results are returned to the signed-in user's private workspace. The web UI does not fabricate results when the companion is offline.
+
