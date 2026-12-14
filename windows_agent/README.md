@@ -66,13 +66,9 @@ Maximum 50 records per import. The file is local input; it is not uploaded as a 
 The companion can now poll the authenticated cloud queue for explicitly requested job searches:
 
 1. Install Python dependencies as shown above.
-2. Configure and complete the official Upwork MCP OAuth login with `LOGIN_UPWORK_CHROME.bat` (Codex CLI must be installed).
+2. Run `LOGIN_UPWORK_CHROME.bat` and complete the official Upwork OAuth flow (Codex CLI must be installed).
 3. Sign in to the Upwork AI Assistant using the same app account used in the browser.
-4. Run the companion against the deployed API:
-
-```powershell
-py windows_agent/agent.py --poll
-```
+4. Run `RUN_UPWORK_AGENT.bat` from the repository root. It creates a local Python 3.11 virtual environment, installs the pinned project requirements, signs in to the same Supabase app account, registers this device automatically on first use, and connects to the deployed API. Keep its window open while searching.
 
 The first run registers this Windows device if needed. The companion then polls only jobs belonging to the signed-in app user and this device. It executes only the allowlisted `find_jobs` read actions (`search` and `smart_search`) through the locally authenticated Codex/Upwork MCP connection. Stop polling with Ctrl+C.
 
