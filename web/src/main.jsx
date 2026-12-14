@@ -58,6 +58,7 @@ function displayJobValue(value) {
 function App() {
   const [health, setHealth] = useState("checking");
   const [activePage, setActivePage] = useState("opportunities");
+  const [opportunitySourceConnected, setOpportunitySourceConnected] = useState(false);
   const [filters, setFilters] = useState(initialFilters);
   const [savedSearches, setSavedSearches] = useState(() => supabase ? [] : readLocalSearches());
   const [savedSearchName, setSavedSearchName] = useState("");
@@ -111,6 +112,7 @@ function App() {
       })
       .then((data) => {
         setHealth(data.status);
+        setOpportunitySourceConnected(data.opportunity_source === "connected");
         setSourceMessage(data.opportunity_source === "connected"
           ? "مصدر الوظائف متصل."
           : "مصدر الوظائف غير متصل حالياً. لن نعرض بيانات تجريبية.");
@@ -649,6 +651,10 @@ function App() {
       setSourceMessage("الحد الأدنى للميزانية لا يمكن أن يتجاوز الحد الأعلى.");
       return;
     }
+    if (!opportunitySourceConnected) {
+      setSourceMessage("البحث المتقدم غير متصل بمصدر الوظائف حالياً. استخدم البحث المباشر عبر Upwork MCP من قسم اكتشاف الوظائف.");
+      return;
+    }
     setLoading(true);
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([key, value]) => {
@@ -700,7 +706,8 @@ function App() {
         <div className="brand-mark">U<span>AI</span></div>
         <div className="brand-copy"><strong>Upwork Assistant</strong><small>بيئة إنجاز المشاريع</small></div>
         <nav aria-label="التنقل الرئيسي">
-          <button type="button" className={activePage === "opportunities" ? "active" : ""} onClick={() => setActivePage("opportunities")}>⌕ <span>اكتشاف الوظائف</span></button>
+          <button type="button" className={activePage === "opportunities" ? "active" : ""} onClick={() => setActivePage("opportunities")}>⌕ <span>بحث Upwork المباشر</span></button>
+          <button type="button" className={activePage === "filters" ? "active" : ""} onClick={() => setActivePage("filters")}>☷ <span>معايير البحث</span></button>
           <button type="button" className={activePage === "profile" ? "active" : ""} onClick={() => setActivePage("profile")}>◎ <span>الملف المهني</span></button>
           <button type="button" className={activePage === "proposals" ? "active" : ""} onClick={() => setActivePage("proposals")}>↗ <span>عروض التقديم</span></button>
           <button type="button" className={activePage === "projects" ? "active" : ""} onClick={() => setActivePage("projects")}>▤ <span>المشاريع والمهام</span></button>
@@ -713,7 +720,8 @@ function App() {
       <main className="main-content" data-page={activePage}>
         <header className="topbar">
           <div><span className="eyebrow">مساحة العمل</span><h1>{({
-            opportunities: "اكتشاف الوظائف وتحليلها",
+            opportunities: "بحث Upwork المباشر والوظائف",
+            filters: "معايير البحث المتقدم",
             profile: "ملفك المهني",
             proposals: "عروض التقديم ومسوداتها",
             projects: "إدارة المشاريع والمهام",
@@ -763,7 +771,7 @@ function App() {
         </section>
 
         <section className="section-heading" id="opportunities">
-          <div><span className="eyebrow">الخطوة الأولى</span><h2>البحث المتقدم عن الوظائف</h2><p>استخدم تفاصيل العميل وطبيعة المشروع لترتيب الفرص، دون استبعاد الوظائف لمجرد انخفاض المطابقة.</p></div>
+          <div><span className="eyebrow">بحث إضافي</span><h2>معايير البحث المتقدم</h2><p>هذا المسار غير متصل حالياً بمصدر الوظائف. استخدم بحث Upwork المباشر عبر MCP لاستخراج الوظائف الحقيقية.</p></div>
           <span className="source-tag">بيانات حقيقية فقط</span>
         </section>
 
@@ -785,7 +793,7 @@ function App() {
           <label className="field"><span>عقد قابل للتحول إلى توظيف</span><select value={filters.contract_to_hire} onChange={(e) => update("contract_to_hire", e.target.value)}><option value="">الكل</option><option value="true">نعم</option><option value="false">لا</option></select></label>
           <label className="field"><span>ترتيب النتائج</span><select value={filters.sort_by} onChange={(e) => update("sort_by", e.target.value)}><option value="newest">الأحدث</option><option value="budget_high">الميزانية الأعلى</option><option value="budget_low">الميزانية الأقل</option><option value="client_spend">إنفاق العميل</option><option value="best_match">أفضل مطابقة</option></select></label>
           <div className="form-actions">
-            <button className="primary-button" type="submit" disabled={loading}>{loading ? "جارٍ البحث..." : "بحث بالمعايير المحددة ←"}</button>
+            <button className="primary-button" type="submit" disabled={loading || !opportunitySourceConnected}>{loading ? "جارٍ البحث..." : opportunitySourceConnected ? "بحث بالمعايير المحددة ←" : "غير متاح حالياً — المصدر غير متصل"}</button>
             <button className="text-button" type="button" onClick={() => setFilters(initialFilters)}>مسح الفلاتر</button>
           </div>
         </form>
