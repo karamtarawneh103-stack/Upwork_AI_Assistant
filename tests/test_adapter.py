@@ -33,6 +33,19 @@ class AdapterSafetyTests(unittest.TestCase):
         self.assertFalse(cancelled)
         self.assertFalse(timed_out)
 
+    def test_mcp_status_requires_explicit_oauth_authentication(self):
+        from mcp_adapter import _classify_mcp_status
+        self.assertEqual(
+            _classify_mcp_status("upwork https://mcp.upwork.com/mcp (needs login)", 0),
+            ("configured", "unauthenticated"),
+        )
+        self.assertEqual(
+            _classify_mcp_status("upwork https://mcp.upwork.com/mcp connected", 0),
+            ("configured", "authenticated"),
+        )
+        self.assertEqual(_classify_mcp_status("No MCP servers configured", 0), ("not_configured", "unknown"))
+        self.assertEqual(_classify_mcp_status("upwork", 1), ("error", "unknown"))
+
     def test_missing_codex_is_reported(self):
         adapter = CodexMCPAdapter(executable=None)
         adapter.executable = None
