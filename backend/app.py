@@ -264,6 +264,27 @@ def register_agent_device(
     )
 
 
+@app.post("/api/v1/agent-devices/{device_id}/heartbeat")
+def heartbeat_agent_device(
+    device_id: str,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Refresh last_seen_at only for an active device owned by the authenticated user."""
+    from datetime import datetime, timezone
+    return _supabase_rest_request(
+        "PATCH", "agent_devices", token,
+        params={
+            "id": f"eq.{device_id}",
+            "user_id": f"eq.{claims['sub']}",
+            "revoked_at": "is.null",
+            "select": "id,last_seen_at",
+        },
+        json_body={"last_seen_at": datetime.now(timezone.utc).isoformat()},
+        prefer="return=representation",
+    )
+
+
 @app.delete("/api/v1/agent-devices/{device_id}", status_code=204)
 def revoke_agent_device(
     device_id: str,
