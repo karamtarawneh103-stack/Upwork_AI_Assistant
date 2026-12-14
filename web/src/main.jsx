@@ -4,12 +4,27 @@ import "./styles.css";
 
 const initialFilters = {
   q: "", payment_type: "", experience_level: "", min_budget: "",
-  max_budget: "", skills: "", posted_within_days: ""
+  max_budget: "", skills: "", posted_within_days: "", project_duration: "",
+  hours_per_week: "", client_country: "", client_payment_verified: "",
+  min_client_hire_rate: "", min_client_spend: "", max_proposals: "",
+  contract_to_hire: "", sort_by: "newest"
 };
+const SAVED_SEARCHES_KEY = "upwork-ai-assistant.saved-searches.v1";
+
+function readSavedSearches() {
+  try {
+    const value = JSON.parse(localStorage.getItem(SAVED_SEARCHES_KEY) || "[]");
+    return Array.isArray(value) ? value.filter((item) => item && typeof item.name === "string" && item.filters) : [];
+  } catch {
+    return [];
+  }
+}
 
 function App() {
   const [health, setHealth] = useState("checking");
   const [filters, setFilters] = useState(initialFilters);
+  const [savedSearches, setSavedSearches] = useState(readSavedSearches);
+  const [savedSearchName, setSavedSearchName] = useState("");
   const [sourceMessage, setSourceMessage] = useState("جارٍ التحقق من اتصال الخدمة...");
   const [loading, setLoading] = useState(false);
 
@@ -35,8 +50,48 @@ function App() {
     setFilters((current) => ({ ...current, [key]: value }));
   }
 
+  function persistSavedSearches(next) {
+    setSavedSearches(next);
+    try {
+      localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
+    } catch {
+      setSourceMessage("تعذر حفظ عمليات البحث في هذا المتصفح.");
+    }
+  }
+
+  function saveSearch() {
+    const name = savedSearchName.trim();
+    if (!name) {
+      setSourceMessage("اكتب اسماً لعملية البحث قبل حفظها.");
+      return;
+    }
+    const next = [...savedSearches, {
+      id: globalThis.crypto?.randomUUID?.() || String(Date.now()),
+      name,
+      filters: { ...filters },
+      savedAt: new Date().toISOString()
+    }];
+    persistSavedSearches(next);
+    setSavedSearchName("");
+    setSourceMessage("حُفظت معايير البحث محلياً في هذا المتصفح. لم يتم حفظها على الخادم.");
+  }
+
+  function loadSearch(item) {
+    setFilters({ ...initialFilters, ...item.filters });
+    setSourceMessage(`تم تحميل معايير البحث: ${item.name}. اضغط بحث لتنفيذها.`);
+  }
+
+  function deleteSearch(id) {
+    persistSavedSearches(savedSearches.filter((item) => item.id !== id));
+  }
+
   async function search(event) {
     event.preventDefault();
+    if (filters.min_budget && filters.max_budget &&
+        Number(filters.min_budget) > Number(filters.max_budget)) {
+      setSourceMessage("الحد الأدنى للميزانية لا يمكن أن يتجاوز الحد الأعلى.");
+      return;
+    }
     setLoading(true);
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([key, value]) => {
@@ -48,7 +103,8 @@ function App() {
       if (response.status === 503) {
         setSourceMessage(result.detail?.message || "مصدر الوظائف غير متاح.");
       } else if (!response.ok) {
-        setSourceMessage(result.detail || "تعذر تنفيذ البحث.");
+        const detail = result.detail;
+        setSourceMessage(typeof detail === "string" ? detail : "يرجى مراجعة معايير البحث المدخلة.");
       } else {
         setSourceMessage("تم تحديث نتائج البحث من المصدر المتصل.");
       }
@@ -86,7 +142,7 @@ function App() {
         </section>
 
         <section className="section-heading" id="opportunities">
-          <div><span className="eyebrow">الخطوة الأولى</span><h2>البحث المتقدم عن الوظائف</h2><p>اجمع معايير البحث لتضييق النتائج دون إخفاء الوظائف لمجرد انخفاض المطابقة.</p></div>
+          <div><span className="eyebrow">الخطوة الأولى</span><h2>البحث المتقدم عن الوظائف</h2><p>استخدم تفاصيل العميل وطبيعة المشروع لترتيب الفرص، دون استبعاد الوظائف لمجرد انخفاض المطابقة.</p></div>
           <span className="source-tag">بيانات حقيقية فقط</span>
         </section>
 
@@ -98,8 +154,33 @@ function App() {
           <label className="field"><span>أعلى ميزانية (USD)</span><input type="number" min="0" value={filters.max_budget} onChange={(e) => update("max_budget", e.target.value)} placeholder="—" /></label>
           <label className="field wide"><span>المهارات</span><input value={filters.skills} onChange={(e) => update("skills", e.target.value)} placeholder="افصل المهارات بفواصل" /></label>
           <label className="field"><span>نُشرت خلال</span><select value={filters.posted_within_days} onChange={(e) => update("posted_within_days", e.target.value)}><option value="">أي وقت</option><option value="1">24 ساعة</option><option value="3">3 أيام</option><option value="7">7 أيام</option><option value="30">30 يوماً</option></select></label>
-          <div className="form-actions"><button className="primary-button" type="submit" disabled={loading}>{loading ? "جارٍ البحث..." : "بحث بالمعايير المحددة ←"}</button><button className="text-button" type="button" onClick={() => setFilters(initialFilters)}>مسح الفلاتر</button></div>
+          <label className="field"><span>مدة المشروع</span><select value={filters.project_duration} onChange={(e) => update("project_duration", e.target.value)}><option value="">أي مدة</option><option value="less_than_month">أقل من شهر</option><option value="one_to_three_months">1–3 أشهر</option><option value="three_to_six_months">3–6 أشهر</option><option value="more_than_six_months">أكثر من 6 أشهر</option></select></label>
+          <label className="field"><span>الساعات الأسبوعية</span><select value={filters.hours_per_week} onChange={(e) => update("hours_per_week", e.target.value)}><option value="">غير محدد</option><option value="less_than_30">أقل من 30</option><option value="30_plus">30 ساعة فأكثر</option><option value="not_sure">غير معروف</option></select></label>
+          <label className="field"><span>بلد العميل</span><input value={filters.client_country} onChange={(e) => update("client_country", e.target.value)} placeholder="اسم البلد" /></label>
+          <label className="field"><span>الحد الأدنى لمعدل التوظيف %</span><input type="number" min="0" max="100" value={filters.min_client_hire_rate} onChange={(e) => update("min_client_hire_rate", e.target.value)} placeholder="—" /></label>
+          <label className="field"><span>إنفاق العميل الأدنى (USD)</span><input type="number" min="0" value={filters.min_client_spend} onChange={(e) => update("min_client_spend", e.target.value)} placeholder="—" /></label>
+          <label className="field"><span>أقصى عدد عروض</span><input type="number" min="0" value={filters.max_proposals} onChange={(e) => update("max_proposals", e.target.value)} placeholder="—" /></label>
+          <label className="field"><span>توثيق وسيلة الدفع</span><select value={filters.client_payment_verified} onChange={(e) => update("client_payment_verified", e.target.value)}><option value="">الكل</option><option value="true">موثقة</option><option value="false">غير موثقة</option></select></label>
+          <label className="field"><span>عقد قابل للتحول إلى توظيف</span><select value={filters.contract_to_hire} onChange={(e) => update("contract_to_hire", e.target.value)}><option value="">الكل</option><option value="true">نعم</option><option value="false">لا</option></select></label>
+          <label className="field"><span>ترتيب النتائج</span><select value={filters.sort_by} onChange={(e) => update("sort_by", e.target.value)}><option value="newest">الأحدث</option><option value="budget_high">الميزانية الأعلى</option><option value="budget_low">الميزانية الأقل</option><option value="client_spend">إنفاق العميل</option><option value="best_match">أفضل مطابقة</option></select></label>
+          <div className="form-actions">
+            <button className="primary-button" type="submit" disabled={loading}>{loading ? "جارٍ البحث..." : "بحث بالمعايير المحددة ←"}</button>
+            <button className="text-button" type="button" onClick={() => setFilters(initialFilters)}>مسح الفلاتر</button>
+          </div>
         </form>
+
+        <section className="saved-searches">
+          <div className="saved-header"><div><h3>عمليات البحث المحفوظة</h3><p>تُحفظ محلياً في هذا المتصفح إلى حين تجهيز حسابات المستخدمين والمزامنة السحابية.</p></div></div>
+          <div className="save-search-form">
+            <input aria-label="اسم عملية البحث" value={savedSearchName} onChange={(e) => setSavedSearchName(e.target.value)} placeholder="اسم لعملية البحث الحالية" />
+            <button type="button" className="secondary-button" onClick={saveSearch}>حفظ المعايير الحالية</button>
+          </div>
+          {savedSearches.length === 0 ? <p className="empty-saved">لا توجد عمليات بحث محفوظة.</p> :
+            <div className="saved-list">{savedSearches.map((item) => <div className="saved-item" key={item.id}>
+              <button type="button" className="saved-load" onClick={() => loadSearch(item)}>{item.name}</button>
+              <button type="button" className="saved-delete" aria-label={`حذف ${item.name}`} onClick={() => deleteSearch(item.id)}>حذف</button>
+            </div>)}</div>}
+        </section>
 
         <section className="status-card" aria-live="polite">
           <div className="status-icon">i</div><div><strong>حالة مصدر الوظائف</strong><p>{sourceMessage}</p></div>
