@@ -42,3 +42,22 @@ jobs:
       - name: Build web application
         working-directory: web
         run: npm run build
+
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install companion dependencies and packager
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Build standalone GUI executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name UpworkAIConnector --hidden-import mcp_adapter windows_app.py
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: UpworkAIConnector-Windows-x64
+          path: dist/UpworkAIConnector.exe
+          if-no-files-found: error
+          retention-days: 30
