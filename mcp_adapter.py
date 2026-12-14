@@ -56,6 +56,26 @@ def _communicate_cancellable(proc: subprocess.Popen, deadline: float, cancel_eve
         except subprocess.TimeoutExpired:
             continue
 
+def _classify_mcp_status(output: str, returncode: int) -> tuple[str, str]:
+    """Classify configuration separately from OAuth authentication."""
+    if returncode != 0:
+        return "error", "unknown"
+    lines = [line for line in output.splitlines() if "upwork" in line.lower()]
+    if not lines:
+        return "not_configured", "unknown"
+    account_text = " ".join(lines).lower()
+    unauthenticated_markers = (
+        "needs login", "login required", "not authenticated", "unauthenticated",
+        "unauthorized", "expired", "not connected",
+    )
+    if any(marker in account_text for marker in unauthenticated_markers):
+        return "configured", "unauthenticated"
+    authenticated_markers = ("authenticated", "logged in", "connected")
+    if any(marker in account_text for marker in authenticated_markers):
+        return "configured", "authenticated"
+    return "configured", "unknown"
+
+
 class CodexMCPAdapter:
     """Invoke read-only Upwork MCP operations through Codex CLI."""
 
@@ -79,16 +99,7 @@ class CodexMCPAdapter:
                                  text=True, timeout=20, check=False, cwd=self.cwd,
                                  encoding="utf-8", errors="replace")
             output = (mcp.stdout + "\n" + mcp.stderr).strip()
-            if mcp.returncode != 0:
-                status = "error"
-            else:
-                status = "configured" if "upwork" in output.lower() else "not_configured"
-            auth = "unknown"
-            account_line = next((line for line in output.splitlines() if line.strip().lower().startswith("upwork ")), "")
-            if account_line:
-                tail = account_line.split()
-                if tail and tail[-1].lower() in {"loggedin", "authenticated", "ok"}: auth = "authenticated"
-                elif tail and tail[-1].lower() in {"expired", "unauthorized", "unauthenticated"}: auth = "unauthenticated"
+            status, auth = _classify_mcp_status(output, mcp.returncode)
             return {"ok": version.returncode == 0, "codex": version.stdout.strip(),
                     "mcp": status, "auth": auth, "message": output[:2000]}
         except (OSError, subprocess.TimeoutExpired) as exc:
