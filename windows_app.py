@@ -21,6 +21,7 @@ from tkinter import messagebox, ttk
 import httpx
 
 from mcp_adapter import CodexMCPAdapter
+from codex_runtime import resolve_codex_executable
 
 APP_NAME = "Upwork AI Assistant"
 APP_DIR = Path(os.getenv("LOCALAPPDATA", Path.home())) / "UpworkAIAssistant"
@@ -100,26 +101,17 @@ class AssistantSetup(tk.Tk):
             return
         codex = self._find_codex()
         if not codex:
-            messagebox.showerror(APP_NAME, "لم يتم العثور على Codex CLI. ثبّت Codex CLI الرسمي أولاً، ثم أعد فتح هذا البرنامج. لا يُطلب منك تثبيت Python أو Git.")
-            self.write_log("تعذر العثور على codex.exe. يلزم تثبيت Codex CLI الرسمي لمصادقة Upwork.")
+            messagebox.showerror(APP_NAME, "تعذر تجهيز Codex CLI المضمّن. أعد تنزيل نسخة البرنامج من المصدر الرسمي.")
+            self.write_log("لم يُعثر على Codex CLI المضمّن أو تثبيت رسمي صالح.")
             return
+        self.write_log("تم تجهيز Codex CLI الرسمي المضمّن محلياً.")
         self.oauth_btn.configure(state="disabled")
         self.status.set("جارٍ بدء مصادقة Upwork...")
         threading.Thread(target=self._oauth_worker, args=(codex,), daemon=True).start()
 
     @staticmethod
     def _find_codex() -> str | None:
-        import shutil
-        found = shutil.which("codex")
-        if found:
-            return found
-        candidates = [
-            Path(os.getenv("LOCALAPPDATA", "")) / "Programs/OpenAI/Codex/bin/codex.exe",
-        ]
-        for candidate in candidates:
-            if candidate.is_file():
-                return str(candidate)
-        return None
+        return resolve_codex_executable(APP_DIR)
 
     def _oauth_worker(self, codex: str) -> None:
         try:
@@ -262,7 +254,7 @@ class AssistantSetup(tk.Tk):
 
     def _verify_oauth(self) -> None:
         try:
-            adapter = CodexMCPAdapter(timeout=120, cwd=Path.home())
+            adapter = CodexMCPAdapter(executable=self._find_codex(), timeout=120, cwd=Path.home())
             status = adapter.health_check()
             if not status.get("ok") or status.get("mcp") != "configured":
                 raise RuntimeError("لم يتم العثور على إعداد Upwork MCP في Codex.")
@@ -275,7 +267,7 @@ class AssistantSetup(tk.Tk):
             self.events.put(("error", str(exc)))
 
     def _poll_worker(self) -> None:
-        adapter = CodexMCPAdapter(timeout=120, cwd=Path.home())
+        adapter = CodexMCPAdapter(executable=self._find_codex(), timeout=120, cwd=Path.home())
         headers = {"Authorization": f"Bearer {self.app_token}"}
         self.events.put(("log", "الوكيل المحلي يعمل؛ ينتظر طلبات البحث التي ترسلها من الموقع."))
         with httpx.Client(base_url=API_URL, timeout=30) as client:
