@@ -870,7 +870,7 @@ class UpworkStudio:
         self.status_var.set("Checking Codex CLI and Upwork MCP…")
         def work(_cancel):
             status = self.adapter.health_check()
-            connected = bool(status.get("ok")) and status.get("mcp") == "configured"
+            connected = bool(status.get("ok")) and status.get("mcp") == "configured" and status.get("auth") == "authenticated"
             return AdapterResult(connected, text=json.dumps(status, ensure_ascii=False, indent=2),
                                  error="" if connected else status.get("message", "Codex or Upwork MCP is unavailable."))
         self._start_job_operation(
