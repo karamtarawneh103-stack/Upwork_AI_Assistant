@@ -153,6 +153,65 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["json"]["user_id"], "verified-user")
         self.assertEqual(request.call_args.kwargs["json"]["device_name"], "Work PC")
 
+    def test_agent_job_creation_requires_owned_active_device_and_queues_read_only_search(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        device_response = Mock(status_code=200, content=b'[{"id":"device-1"}]')
+        device_response.json.return_value = [{"id": "device-1"}]
+        queued = [{
+            "id": "job-1", "device_id": "device-1", "job_type": "upwork_job_search",
+            "status": "pending",
+            "request_payload": {"tool": "find_jobs", "arguments": {"action": "search", "params": {"query": "Python", "limit": 10}}},
+        }]
+        insert_response = Mock(status_code=201, content=b'[{"id":"job-1"}]')
+        insert_response.json.return_value = queued
+        with patch("backend.app.verify_access_token", return_value=claims), \
+             patch("backend.app.httpx.request", side_effect=[device_response, insert_response]) as request:
+            response = self.client.post(
+                "/api/v1/agent-jobs",
+                headers={"Authorization": "Bearer user-token"},
+                json={"device_id": "device-1", "query": " Python "},
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json(), queued)
+        self.assertEqual(request.call_args_list[1].kwargs["json"]["user_id"], "verified-user")
+        self.assertEqual(request.call_args_list[1].kwargs["json"]["request_payload"]["tool"], "find_jobs")
+        self.assertEqual(request.call_args_list[1].kwargs["json"]["request_payload"]["arguments"]["action"], "search")
+
+    def test_agent_job_claim_uses_atomic_database_rpc_for_owned_device(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        device_response = Mock(status_code=200, content=b'[{"id":"device-1"}]')
+        device_response.json.return_value = [{"id": "device-1"}]
+        claim_response = Mock(status_code=200, content=b'[]')
+        claim_response.json.return_value = []
+        with patch("backend.app.verify_access_token", return_value=claims), \
+             patch("backend.app.httpx.request", side_effect=[device_response, claim_response]) as request:
+            response = self.client.post(
+                "/api/v1/agent-devices/device-1/jobs/next",
+                headers={"Authorization": "Bearer user-token"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+        self.assertTrue(request.call_args_list[1].args[1].endswith("/rest/v1/rpc/claim_next_agent_job"))
+        self.assertEqual(request.call_args_list[1].kwargs["json"], {"p_device_id": "device-1"})
+
+    def test_agent_job_finish_is_scoped_to_running_job_and_verified_user(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        finished = [{"id": "job-1", "status": "completed"}]
+        mocked = Mock(status_code=200, content=b'[{"id":"job-1","status":"completed"}]')
+        mocked.json.return_value = finished
+        with patch("backend.app.verify_access_token", return_value=claims), \
+             patch("backend.app.httpx.request", return_value=mocked) as request:
+            response = self.client.patch(
+                "/api/v1/agent-jobs/job-1",
+                headers={"Authorization": "Bearer user-token"},
+                json={"status": "completed", "result_payload": {"jobs": []}},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), finished)
+        self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
+        self.assertEqual(request.call_args.kwargs["params"]["status"], "eq.running")
+        self.assertEqual(request.call_args.kwargs["json"]["result_payload"], {"jobs": []})
+
     def test_agent_sync_requires_active_owned_device(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
         device_lookup = Mock(status_code=200, content=b"[]")
