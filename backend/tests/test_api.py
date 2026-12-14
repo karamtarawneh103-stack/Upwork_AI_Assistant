@@ -345,5 +345,45 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["json"]["user_id"], "verified-user")
 
 
+    def test_ai_analysis_requires_provider_configuration(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.generate_text", side_effect=__import__("fastapi").HTTPException(
+                 status_code=503,
+                 detail={"code": "ai_provider_not_configured", "message": "not configured"},
+             )):
+            response = self.client.post(
+                "/api/v1/ai/analyze-opportunity",
+                headers={"Authorization": "Bearer user-token"},
+                json={"title": "Research", "description": "Analyze public data"},
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"]["code"], "ai_provider_not_configured")
+
+    def test_ai_proposal_draft_is_review_only_and_uses_user_facts(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.generate_text", return_value="English draft\\nArabic translation") as generate:
+            response = self.client.post(
+                "/api/v1/ai/draft-proposal",
+                headers={"Authorization": "Bearer user-token"},
+                json={
+                    "title": "Python task", "description": "Build a script",
+                    "verified_profile_facts": "Python experience: 4 years",
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["submitted"], "false")
+        self.assertEqual(response.json()["draft_for_review"], "English draft\\nArabic translation")
+        self.assertIn("Python experience: 4 years", generate.call_args.kwargs["user_input"])
+
+    def test_ai_analysis_requires_authentication(self):
+        response = self.client.post(
+            "/api/v1/ai/analyze-opportunity",
+            json={"title": "Research", "description": "Description"},
+        )
+        self.assertEqual(response.status_code, 401)
+
+
 if __name__ == "__main__":
     unittest.main()
