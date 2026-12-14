@@ -386,5 +386,31 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
 
 
+    def test_profile_update_uses_authenticated_user_id(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked = Mock(status_code=200, content=b'[{"id":"verified-user","experience_level":"expert"}]')
+        mocked.json.return_value = [{"id": "verified-user", "experience_level": "expert"}]
+        with patch("backend.app.verify_access_token", return_value=claims):
+            with patch("backend.app.httpx.request", return_value=mocked) as request:
+                response = self.client.patch(
+                    "/api/v1/profile",
+                    headers={"Authorization": "Bearer user-token"},
+                    json={"experience_level": "expert", "id": "attacker-user"},
+                )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.call_args.kwargs["params"]["id"], "eq.verified-user")
+        self.assertNotIn("id", request.call_args.kwargs["json"])
+
+    def test_profile_rejects_unknown_experience_level(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        with patch("backend.app.verify_access_token", return_value=claims):
+            response = self.client.patch(
+                "/api/v1/profile",
+                headers={"Authorization": "Bearer user-token"},
+                json={"experience_level": "guru"},
+            )
+        self.assertEqual(response.status_code, 422)
+
+
 if __name__ == "__main__":
     unittest.main()
