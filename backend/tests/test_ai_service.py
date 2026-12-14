@@ -18,12 +18,12 @@ class GeminiAdapterTests(unittest.TestCase):
     def test_extracts_interactions_output_text(self):
         response = Mock(status_code=200)
         response.json.return_value = {"output_text": "Generated response"}
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key", "GEMINI_MODEL": "approved-model"}):
             with patch("backend.ai_service.httpx.post", return_value=response) as post:
                 result = generate_text(system_instruction="system", user_input="input")
         self.assertEqual(result, "Generated response")
         self.assertEqual(post.call_args.kwargs["headers"]["x-goog-api-key"], "test-key")
-        self.assertEqual(post.call_args.kwargs["json"]["model"], "gemini-4-hydrogen")
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "approved-model")
 
     def test_quota_error_does_not_fallback(self):
         response = Mock(status_code=429)
