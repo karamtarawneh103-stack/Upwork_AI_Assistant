@@ -9,7 +9,15 @@ from backend.app import app
 
 class ApiFoundationTests(unittest.TestCase):
     def setUp(self):
+        self.env_patch = patch.dict(os.environ, {
+            "SUPABASE_URL": "https://upwork-test.supabase.co",
+            "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key",
+        })
+        self.env_patch.start()
         self.client = TestClient(app)
+
+    def tearDown(self):
+        self.env_patch.stop()
 
     def test_health_reports_api_and_source_separately(self):
         response = self.client.get("/api/health")
