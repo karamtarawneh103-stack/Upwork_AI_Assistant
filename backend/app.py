@@ -16,7 +16,7 @@ from jwt.exceptions import InvalidTokenError
 
 app = FastAPI(
     title="Upwork AI Assistant API",
-    version="0.3.0",
+    version="0.4.0",
     description="Human-led workflow API. External opportunity providers are connected separately.",
 )
 
