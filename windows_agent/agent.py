@@ -18,6 +18,8 @@ import httpx
 
 APP_DIR = Path(os.getenv("LOCALAPPDATA", Path.home() / ".local")) / "UpworkAIAssistant"
 DEVICE_FILE = APP_DIR / "device.json"
+SUPABASE_URL = os.getenv("SUPABASE_URL", "https://vwuzyxwmgrfwrdrwmirn.supabase.co").rstrip("/")
+SUPABASE_PUBLISHABLE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_lhGPUo9uBXmp3X1aak8mqg_MsGhjMkz")
 
 
 class AgentError(RuntimeError):
@@ -99,11 +101,33 @@ def read_import_file(path: Path) -> list[dict[str, Any]]:
     return records
 
 
+def authenticate_user() -> str:
+    """Sign in directly to Supabase; credentials and access token remain memory-only."""
+    email = input("Supabase account email: ").strip()
+    password = getpass.getpass("Supabase account password (not stored): ")
+    if not email or not password:
+        raise AgentError("Email and password are required.")
+    try:
+        response = httpx.post(
+            f"{SUPABASE_URL}/auth/v1/token",
+            params={"grant_type": "password"},
+            headers={"apikey": SUPABASE_PUBLISHABLE_KEY},
+            json={"email": email, "password": password},
+            timeout=20.0,
+        )
+    except httpx.HTTPError as exc:
+        raise AgentError("Could not reach Supabase Auth.") from exc
+    if response.status_code >= 400:
+        raise AgentError("Supabase sign-in failed. Check the email, password, and account confirmation.")
+    token = response.json().get("access_token")
+    if not isinstance(token, str) or not token:
+        raise AgentError("Supabase Auth did not return an access token.")
+    return token
+
+
 def run(args: argparse.Namespace) -> int:
     base_url = args.api_url.rstrip("/")
-    token = getpass.getpass("Supabase access token (not stored): ").strip()
-    if not token:
-        raise AgentError("An access token is required.")
+    token = authenticate_user()
     name = args.device_name or f"{platform.node()} (Windows Agent)"
     with httpx.Client(base_url=base_url, timeout=20.0) as client:
         device = load_device()
