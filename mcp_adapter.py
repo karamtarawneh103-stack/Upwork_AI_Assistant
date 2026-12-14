@@ -251,7 +251,7 @@ class CodexMCPAdapter:
                 message = event.get("message") or event.get("text")
                 if isinstance(message, str) and message:
                     texts.append(message)
-        return "\\n".join(text for text in texts if text).strip()
+        return "\n".join(text for text in texts if text).strip()
 
     @staticmethod
     def _jsonl_diagnostics(jsonl: str) -> str:
@@ -283,7 +283,7 @@ class CodexMCPAdapter:
         """Keep stderr useful without exposing URLs, query parameters, or credential-like values."""
         import re
         value = (stderr or "").strip()
-        value = re.sub(r"https?://[^\\s]+", "[URL redacted]", value)
-        value = re.sub(r"(?i)(access[_ -]?token|refresh[_ -]?token|authorization|code|state|verifier)(\\s*[:=]\\s*)[^\\s,;]+",
-                       r"\\1\\2[REDACTED]", value)
+        value = re.sub(r"https?://[^\s]+", "[URL redacted]", value)
+        value = re.sub(r"(?i)(access[_ -]?token|refresh[_ -]?token|authorization|code|state|verifier)(\s*[:=]\s*)[^\s,;]+",
+                       r"\1\2[REDACTED]", value)
         return value[-800:]
