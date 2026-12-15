@@ -624,6 +624,7 @@ class ProfessionalProfileUpdate(BaseModel):
     portfolio_items: list[dict[str, Any]] | None = Field(default=None, max_length=30)
     profile_summary_en: str | None = Field(default=None, max_length=12000)
     profile_summary_ar: str | None = Field(default=None, max_length=12000)
+    upwork_profile: dict[str, Any] | None = None
 
 
 @app.get("/api/v1/profile")
@@ -632,7 +633,7 @@ def get_professional_profile(
     claims: dict[str, Any] = Depends(get_current_user),
 ) -> Any:
     rows = _supabase_rest_request("GET", "profiles", token, params={
-        "select": "id,display_name,preferred_language,experience_level,english_level,has_certifications,service_categories,skills,work_history,certifications,portfolio_items,profile_summary_en,profile_summary_ar,updated_at",
+        "select": "id,display_name,preferred_language,experience_level,english_level,has_certifications,service_categories,skills,work_history,certifications,portfolio_items,profile_summary_en,profile_summary_ar,upwork_profile,updated_at",
         "id": f"eq.{claims['sub']}", "limit": "1",
     })
     return rows[0] if rows else None
@@ -649,7 +650,7 @@ def update_professional_profile(
         raise HTTPException(status_code=422, detail="At least one profile field is required.")
     return _supabase_rest_request("PATCH", "profiles", token, params={
         "id": f"eq.{claims['sub']}",
-        "select": "id,display_name,experience_level,english_level,has_certifications,service_categories,skills,work_history,certifications,portfolio_items,profile_summary_en,profile_summary_ar,updated_at",
+        "select": "id,display_name,experience_level,english_level,has_certifications,service_categories,skills,work_history,certifications,portfolio_items,profile_summary_en,profile_summary_ar,upwork_profile,updated_at",
     }, json_body=updates, prefer="return=representation")
 
 
