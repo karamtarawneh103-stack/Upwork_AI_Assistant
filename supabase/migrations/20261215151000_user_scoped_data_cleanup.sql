@@ -27,7 +27,7 @@ begin
     end if;
   end loop;
 
-  foreach v_category in array (select array_agg(distinct x) from unnest(p_categories) x) loop
+  for v_category in select distinct x from unnest(p_categories) as x loop
     v_count := 0;
     if v_category = 'upwork_jobs' then
       delete from public.upwork_jobs where user_id = v_user_id;
