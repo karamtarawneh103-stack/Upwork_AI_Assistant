@@ -7,6 +7,10 @@ class JobSearchTests(unittest.TestCase):
     def test_decode_plain_json(self):
         self.assertEqual(decode_mcp_response('{"jobs": []}'), {"jobs": []})
 
+    def test_decode_single_layer_escaped_json(self):
+        raw = r'{\"jobs\":[{\"id\":\"single-escaped\"}]}'
+        self.assertEqual(decode_mcp_response(raw), {"jobs": [{"id": "single-escaped"}]})
+
     def test_decode_json_after_preface(self):
         self.assertEqual(decode_mcp_response('Upwork response:\n{"jobs": [{"id": "1"}]}'),
                          {"jobs": [{"id": "1"}]})
