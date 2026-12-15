@@ -218,3 +218,28 @@ body{font-size:15px;line-height:1.75;color:#17263b}
  .site-footer{padding-top:20px}
  .footer-links{flex-direction:column;gap:8px}
 }
+
+
+/* Compact, expandable job cards inspired by Upwork's information hierarchy. */
+.agent-job-details{padding:0;overflow:hidden}
+.agent-job-summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:20px 22px;cursor:pointer}
+.agent-job-summary::-webkit-details-marker{display:none}
+.agent-job-summary::marker{content:""}
+.agent-job-summary-main{display:grid;gap:8px;min-width:0}
+.agent-job-summary-main>strong{font-size:16px;line-height:1.7;color:#1b3049}
+.agent-job-summary-meta{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.agent-job-summary-meta>span{font-size:12px;color:#52657b}
+.agent-job-expand-hint{display:flex;align-items:center;gap:9px;flex:0 0 auto;color:#287d75;font-size:12px;font-weight:700}
+.agent-job-expand-hint .when-open{display:none}
+.agent-job-chevron{font-size:20px;transition:transform .18s ease}
+.agent-job-details[open] .agent-job-expand-hint .when-closed{display:none}
+.agent-job-details[open] .agent-job-expand-hint .when-open{display:inline}
+.agent-job-details[open] .agent-job-chevron{transform:rotate(180deg)}
+.agent-job-details[open] .agent-job-summary{background:#f7fafc;border-bottom:1px solid #e5ebf2}
+.agent-job-expanded{padding:18px 22px 22px}
+.agent-job-description{margin-top:16px;padding:17px 19px;background:#f8fafc;border:1px solid #e2e9f0;border-radius:11px}
+.agent-job-description h4{margin:0 0 9px;color:#243b55;font-size:14px}
+.agent-job-description p{margin:0;color:#26384f;font-size:14px;line-height:2;white-space:pre-wrap;overflow-wrap:anywhere}
+.agent-job-description-missing{font-size:13px;color:#8a6841;background:#fff9ed;padding:12px;border-radius:9px}
+.agent-job-expanded .agent-job-meta{margin-top:0}
+@media(max-width:700px){.agent-job-summary{align-items:flex-start;padding:16px;gap:10px}.agent-job-expand-hint{font-size:11px}.agent-job-summary-main>strong{font-size:15px}.agent-job-expanded{padding:14px}.agent-job-description p{font-size:13px}}
