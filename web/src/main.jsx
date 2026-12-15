@@ -1378,7 +1378,7 @@ function App() {
                       {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
                     </div>
                     {description && <section className="agent-job-description"><h4>وصف الوظيفة الأصلي</h4><p>{description}</p></section>}
-                    {!description && <div className="agent-job-description-missing"><p>لم يرسل مصدر Upwork الوصف الكامل لهذه الوظيفة. لم نعرض مقتطفاً أو ملخصاً على أنه الوصف الأصلي.</p><button type="button" className="secondary-button" onClick={() => fetchFullJobDetails(item)} disabled={!selectedAgentDeviceId || agentJobBusy}>{agentJobBusy ? "جارٍ طلب التفاصيل..." : "جلب الوصف الكامل من Upwork"}</button></div>}
+                    {!description && <div className="agent-job-description-missing"><p>لم يرسل مصدر Upwork الوصف الكامل لهذه الوظيفة. لم نعرض مقتطفاً أو ملخصاً على أنه الوصف الأصلي.</p>{item.description_fetch_error && <p className="agent-error">سبب تعذر جلب تفاصيل هذه الوظيفة: {item.description_fetch_error}</p>}<button type="button" className="secondary-button" onClick={() => fetchFullJobDetails(item)} disabled={!selectedAgentDeviceId || agentJobBusy}>{agentJobBusy ? "جارٍ طلب التفاصيل..." : "جلب الوصف الكامل من Upwork"}</button></div>}
                     {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
                     {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
                     <div className="form-actions live-job-actions">
