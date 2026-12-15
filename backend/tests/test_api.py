@@ -570,17 +570,19 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         device_response = Mock(status_code=200, content=b'[{"id":"device-1"}]')
         device_response.json.return_value = [{"id": "device-1"}]
+        saved_response = Mock(status_code=200, content=b'[]')
+        saved_response.json.return_value = []
         queued_response = Mock(status_code=201, content=b'[{"id":"queued-1"}]')
         queued_response.json.return_value = [{"id": "queued-1"}]
         with patch("backend.app.verify_access_token", return_value=claims):
-            with patch("backend.app.httpx.request", side_effect=[device_response, queued_response]) as request:
+            with patch("backend.app.httpx.request", side_effect=[device_response, saved_response, queued_response]) as request:
                 response = self.client.post(
                     "/api/v1/agent-jobs/details",
                     headers={"Authorization": "Bearer user-token"},
                     json={"device_id": "device-1", "job_id": "123456"},
                 )
         self.assertEqual(response.status_code, 201)
-        payload = request.call_args_list[1].kwargs["json"]["request_payload"]
+        payload = request.call_args_list[2].kwargs["json"]["request_payload"]
         self.assertEqual(payload["tool"], "find_jobs")
         self.assertEqual(payload["arguments"]["action"], "get")
         self.assertEqual(payload["arguments"]["params"]["id"], "123456")
