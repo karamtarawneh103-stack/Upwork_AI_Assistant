@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from mcp_adapter import CodexMCPAdapter
+from job_search import JobReadError, decode_mcp_response, normalize_upwork_job, unwrap_mcp
 
 APP_DIR = Path(os.getenv("LOCALAPPDATA", Path.home() / ".local")) / "UpworkAIAssistant"
 DEVICE_FILE = APP_DIR / "device.json"
@@ -133,6 +134,45 @@ def authenticate_user() -> str:
     return token
 
 
+def resolve_freelancer_account(response_text: str) -> tuple[str, str]:
+    """Resolve exactly one eligible Freelancer account; never guess an org_uid or role."""
+    try:
+        payload = decode_mcp_response(response_text)
+    except JobReadError as exc:
+        raise AgentError(f"Could not parse the Upwork account response: {exc}") from exc
+
+    candidates: list[tuple[str, str]] = []
+    visited: set[int] = set()
+
+    def visit(value: Any) -> None:
+        if isinstance(value, (dict, list)):
+            marker = id(value)
+            if marker in visited:
+                return
+            visited.add(marker)
+        if isinstance(value, dict):
+            org_uid = value.get("org_uid") or value.get("orgUid")
+            role = value.get("role") or value.get("account_role") or value.get("account_type") or value.get("type")
+            roles = value.get("roles")
+            role_values = [str(item).casefold() for item in roles] if isinstance(roles, list) else []
+            role_text = str(role or "").casefold()
+            if org_uid and (role_text == "freelancer" or "freelancer" in role_values):
+                candidates.append((str(org_uid), "freelancer"))
+            for nested in value.values():
+                visit(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                visit(nested)
+
+    visit(payload)
+    unique = list(dict.fromkeys(candidates))
+    if len(unique) != 1:
+        if not unique:
+            raise AgentError("Upwork MCP must return exactly one eligible Freelancer account with org_uid and role.")
+        raise AgentError("More than one Freelancer account is connected. Select one account before syncing.")
+    return unique[0]
+
+
 def validate_job_request(tool: str, arguments: dict[str, Any]) -> None:
     """Allow only explicit read-only Upwork search and one-job detail requests."""
     if tool != "find_jobs" or not isinstance(arguments, dict):
@@ -140,9 +180,161 @@ def validate_job_request(tool: str, arguments: dict[str, Any]) -> None:
     action = arguments.get("action")
     if action not in {"search", "smart_search", "get"}:
         raise AgentError("Only read-only Upwork job search and get actions are allowed.")
+    if not isinstance(arguments.get("org_uid"), str) or not arguments["org_uid"].strip():
+        raise AgentError("Every find_jobs request must include the verified Upwork org_uid.")
+    if str(arguments.get("role", "")).casefold() != "freelancer":
+        raise AgentError("The selected Upwork account must have the verified Freelancer role.")
     params = arguments.get("params") if isinstance(arguments.get("params"), dict) else {}
     if action == "get" and not (params.get("id") or params.get("job_id")):
         raise AgentError("A get request must include the exact Upwork job ID or URL.")
+
+
+def _find_job_rows(value: Any) -> tuple[dict[str, Any], str, list[dict[str, Any]]] | None:
+    """Locate the original jobs/results/items list without discarding response metadata."""
+    if isinstance(value, dict):
+        for key in ("jobs", "results", "items"):
+            rows = value.get(key)
+            if isinstance(rows, list) and all(isinstance(row, dict) for row in rows):
+                return value, key, rows
+        for key in ("structuredContent", "result", "data", "response"):
+            nested = value.get(key)
+            found = _find_job_rows(nested)
+            if found:
+                return found
+    elif isinstance(value, list) and all(isinstance(row, dict) for row in value):
+        return {"results": value}, "results", value
+    return None
+
+
+def _extract_detail_job(value: Any) -> dict[str, Any]:
+    """Extract one actual job object from common Upwork MCP detail envelopes."""
+    value = unwrap_mcp(value)
+    if isinstance(value, list):
+        if len(value) == 1 and isinstance(value[0], dict):
+            return _extract_detail_job(value[0])
+        raise JobReadError("The detail response did not contain exactly one job.")
+    if not isinstance(value, dict):
+        raise JobReadError("The detail response was not a job object.")
+    for key in ("job", "posting", "marketplaceJobPosting", "jobPosting"):
+        nested = value.get(key)
+        if isinstance(nested, dict):
+            return _extract_detail_job(nested)
+    if value.get("id") or value.get("job_id") or value.get("upwork_job_id"):
+        return value
+    for key in ("data", "result", "details", "structuredContent"):
+        nested = value.get(key)
+        if isinstance(nested, (dict, list)):
+            try:
+                return _extract_detail_job(nested)
+            except JobReadError:
+                continue
+    raise JobReadError("The detail response did not include a recognizable job ID.")
+
+
+def _merge_job_detail(search_row: dict[str, Any], detail_row: dict[str, Any]) -> dict[str, Any]:
+    """Merge detail values over search values while retaining fields absent from the detail response."""
+    merged = dict(search_row)
+    for key, value in detail_row.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _merge_job_detail(merged[key], value)
+        elif value is not None and value != "":
+            merged[key] = value
+    return merged
+
+
+def _has_full_description(record: dict[str, Any]) -> bool:
+    description = record.get("description_clean") or record.get("full_description") or record.get("description")
+    status = str(record.get("description_status") or "").casefold()
+    return isinstance(description, str) and bool(description.strip()) and status not in {"incomplete", "partial", "truncated"}
+
+
+def enrich_search_results_with_details(
+    client: httpx.Client,
+    token: str,
+    adapter: CodexMCPAdapter,
+    org_uid: str,
+    role: str,
+    result_payload: Any,
+) -> Any:
+    """Fetch missing job details independently; saved full descriptions are never fetched again."""
+    if isinstance(result_payload, list):
+        result_payload = {"results": result_payload}
+    if not isinstance(result_payload, dict):
+        return result_payload
+    located = _find_job_rows(result_payload)
+    if not located:
+        return result_payload
+    parent, rows_key, rows = located
+    candidates = []
+    for row in rows:
+        job_id = row.get("id") or row.get("job_id") or row.get("upwork_job_id")
+        if not job_id:
+            continue
+        try:
+            normalized = normalize_upwork_job(row)
+            if normalized.get("description_status") == "full" and normalized.get("description_clean"):
+                continue
+        except JobReadError:
+            pass
+        candidates.append((str(job_id), row))
+
+    if not candidates:
+        return result_payload
+
+    try:
+        saved_rows = api_request(
+            client, "GET", "/api/v1/upwork-jobs?include_ignored=true&page_size=100", token
+        )
+        if not isinstance(saved_rows, list):
+            raise AgentError("The local jobs database returned an unexpected response.")
+    except Exception as exc:
+        result_payload["detail_fetch_errors"] = [{
+            "scope": "saved_description_lookup",
+            "reason": f"Skipped detail calls because saved descriptions could not be checked: {str(exc)[:700]}",
+        }]
+        return result_payload
+
+    saved_full_ids = {
+        str(saved.get("upwork_job_id"))
+        for saved in saved_rows
+        if isinstance(saved, dict) and saved.get("upwork_job_id") and _has_full_description(saved)
+    }
+    errors: list[dict[str, str]] = []
+    for job_id, search_row in candidates:
+        if job_id in saved_full_ids:
+            continue
+        try:
+            detail_args = {
+                "action": "get",
+                "org_uid": org_uid,
+                "role": role,
+                "params": {"id": job_id},
+            }
+            validate_job_request("find_jobs", detail_args)
+            detail_result = adapter.call("find_jobs", detail_args)
+            if not detail_result.ok:
+                raise AgentError(detail_result.error or "Upwork MCP detail request failed.")
+            detail_payload = decode_mcp_response(detail_result.text)
+            detail_row = _extract_detail_job(detail_payload)
+            normalized_detail = normalize_upwork_job(detail_row)
+            if normalized_detail.get("description_status") != "full" or not normalized_detail.get("description_clean"):
+                raise AgentError("Upwork returned no complete original description for this job.")
+            merged = _merge_job_detail(search_row, detail_row)
+            merged["description"] = normalized_detail["description_clean"]
+            merged["description_status"] = "full"
+            rows[rows.index(search_row)] = merged
+        except Exception as exc:
+            errors.append({
+                "job_id": job_id,
+                "title": str(search_row.get("title") or "")[:200],
+                "reason": str(exc)[:700],
+            })
+            continue
+
+    parent[rows_key] = rows
+    if errors:
+        result_payload["detail_fetch_errors"] = errors
+    return result_payload
 
 
 def poll_search_jobs(
@@ -165,8 +357,9 @@ def poll_search_jobs(
             "Upwork MCP OAuth could not be verified by list_accounts. Complete LOGIN_UPWORK_CHROME.bat first. "
             + (account_check.error or "")
         )
+    org_uid, account_role = resolve_freelancer_account(account_check.text)
 
-    print("Upwork MCP OAuth verified by a live read-only account lookup. Waiting for user-requested search jobs. Press Ctrl+C to stop.")
+    print("Upwork MCP OAuth verified for one Freelancer account. Waiting for user-requested search jobs. Press Ctrl+C to stop.")
     while True:
         api_request(client, "POST", f"/api/v1/agent-devices/{device_id}/heartbeat", token)
         claimed = api_request(client, "POST", f"/api/v1/agent-devices/{device_id}/jobs/next", token)
@@ -181,6 +374,7 @@ def poll_search_jobs(
         arguments = request_payload.get("arguments")
         print(f"Claimed user-requested Upwork job {job_id}.")
         try:
+            arguments = {**arguments, "org_uid": org_uid, "role": account_role}
             validate_job_request(tool, arguments)
             result = adapter.call(tool, arguments)
             if not result.ok:
@@ -201,6 +395,10 @@ def poll_search_jobs(
                 result_payload = parsed
             else:
                 result_payload = {"data": parsed}
+            if tool == "find_jobs" and arguments.get("action") in {"search", "smart_search"}:
+                result_payload = enrich_search_results_with_details(
+                    client, token, adapter, org_uid, account_role, result_payload
+                )
             api_request(
                 client, "PATCH", f"/api/v1/agent-jobs/{job_id}", token,
                 {"status": "completed", "result_payload": result_payload},
