@@ -421,12 +421,31 @@ def enrich_search_payload_with_full_descriptions(payload: Any, adapter: Any) -> 
             if not getattr(detail_result, "ok", False):
                 raise JobReadError(getattr(detail_result, "error", "") or "Upwork detail lookup failed.")
             detail_payload = decode_mcp_response(detail_result.text)
-            normalized = normalize_upwork_job(detail_payload)
+            # Upwork's detail response may omit the posting title even though
+            # the search row contains the authoritative title. Preserve the
+            # search identity in the nested posting before canonical validation.
             data = detail_payload.get("data") if isinstance(detail_payload, dict) else None
             data = data if isinstance(data, dict) else detail_payload
             posting = data.get("marketplaceJobPosting") if isinstance(data, dict) else None
             if not isinstance(posting, dict) and isinstance(detail_payload, dict):
                 posting = detail_payload.get("marketplaceJobPosting")
+            if isinstance(posting, dict):
+                posting = dict(posting)
+                if not posting.get("id"):
+                    posting["id"] = str(job_id)
+                if not isinstance(posting.get("title"), str) or not posting.get("title").strip():
+                    posting["title"] = str(row.get("title") or "")
+                detail_payload = dict(detail_payload)
+                if isinstance(data, dict) and "marketplaceJobPosting" in data:
+                    detail_data = dict(data)
+                    detail_data["marketplaceJobPosting"] = posting
+                    detail_payload["data"] = detail_data
+                else:
+                    detail_payload["marketplaceJobPosting"] = posting
+            elif isinstance(detail_payload, dict):
+                detail_payload = {**detail_payload, "id": str(job_id),
+                                  "title": str(row.get("title") or "")}
+            normalized = normalize_upwork_job(detail_payload)
             content = posting.get("content") if isinstance(posting, dict) else None
             original = content.get("description") if isinstance(content, dict) else None
             if normalized.get("description_status") != "full" or not isinstance(original, str) or not original.strip():
