@@ -270,6 +270,13 @@ def normalize_upwork_job(job: dict[str, Any], fetched_at: str | None = None) -> 
     """Convert one actual Upwork MCP job into the canonical DB payload."""
     if not isinstance(job, dict):
         raise JobReadError("An Upwork job must be an object.")
+    original_job = job
+    nested_posting = _first_value(job, (
+        "marketplaceJobPosting", "data.marketplaceJobPosting",
+        "jobPosting", "data.jobPosting", "job", "data.job",
+    ))
+    if isinstance(nested_posting, dict):
+        job = {**job, **nested_posting}
     job_id = _first_value(job, ("upwork_job_id", "id", "job_id", "jobId", "external_job_id"))
     title = _first_value(job, ("title", "job_title"))
     if job_id in (None, "") or not isinstance(title, str) or not title.strip():
@@ -277,6 +284,8 @@ def normalize_upwork_job(job: dict[str, Any], fetched_at: str | None = None) -> 
     description = _clean_description(_first_value(job, (
         "full_description", "description", "description_text", "content.description",
         "job_description", "details.description", "details.content.description",
+        "marketplaceJobPosting.content.description", "data.marketplaceJobPosting.content.description",
+        "result_payload.data.marketplaceJobPosting.content.description",
     )))
     # A snippet is deliberately never promoted to description_clean.
     snippet = _first_value(job, ("description_snippet", "snippet", "search_preview"))
@@ -316,7 +325,7 @@ def normalize_upwork_job(job: dict[str, Any], fetched_at: str | None = None) -> 
         "client_reviews_count": int(reviews) if reviews is not None else None,
         "client_country": str(country).strip() if country else None,
         "opportunity_score": _opportunity_score(published_at, proposals_min, client_verified, rating),
-        "source_payload": job,
+        "source_payload": original_job,
     }
 
 
