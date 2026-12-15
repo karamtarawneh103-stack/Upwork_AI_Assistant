@@ -88,7 +88,17 @@ def get_current_user(
             detail={"code": "missing_access_token", "message": "A Supabase access token is required."},
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return verify_access_token(credentials.credentials)
+    claims = verify_access_token(credentials.credentials)
+    owner_user_id = os.getenv("APP_OWNER_USER_ID", "").strip()
+    if owner_user_id and claims["sub"] != owner_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "personal_account_only",
+                "message": "This application is restricted to its owner's account.",
+            },
+        )
+    return claims
 
 
 @app.get("/api/health")
