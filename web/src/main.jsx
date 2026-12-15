@@ -90,6 +90,9 @@ function App() {
   const [localOpportunityTitle, setLocalOpportunityTitle] = useState("");
   const [localOpportunityDescription, setLocalOpportunityDescription] = useState("");
   const [opportunityAnalysis, setOpportunityAnalysis] = useState({});
+  const [opportunityBusy, setOpportunityBusy] = useState({});
+  const [proposalBusy, setProposalBusy] = useState(false);
+  const [clientAnalysisBusy, setClientAnalysisBusy] = useState(false);
   const [opportunityDecisions, setOpportunityDecisions] = useState({});
   const [savedOpportunities, setSavedOpportunities] = useState([]);
   const [ignoredOpportunities, setIgnoredOpportunities] = useState([]);
@@ -375,6 +378,8 @@ function App() {
   }
 
   async function generateProposalDraft() {
+    setProposalBusy(true);
+    setWorkspaceMessage("تم الضغط على توليد المسودة. جارٍ إرسال تفاصيل الوظيفة إلى Gemini...");
     try {
       const result = await apiRequest("/api/v1/ai/draft-proposal", {
         method: "POST",
@@ -383,9 +388,10 @@ function App() {
       setProposalEnglish(result.draft_en || result.draft_for_review || "");
       setProposalArabic(result.draft_ar || "");
       setWorkspaceMessage(result.draft_ar
-        ? "أُنشئت مسودة إنجليزية وترجمتها العربية في حقلين منفصلين. راجعهما قبل الحفظ."
-        : "أُنشئت المسودة الإنجليزية، لكن تعذر استخراج الترجمة العربية بشكل منفصل. أعد المحاولة أو أدخل الترجمة يدوياً.");
-    } catch (error) { setWorkspaceMessage(error.message); }
+        ? "اكتمل توليد المسودة بواسطة Gemini. ظهرت النسختان الإنجليزية والعربية؛ راجعهما قبل الحفظ."
+        : "اكتمل توليد المسودة الإنجليزية، لكن الترجمة العربية غير متاحة بشكل منفصل.");
+    } catch (error) { setWorkspaceMessage("فشل توليد المسودة: " + error.message); }
+    finally { setProposalBusy(false); }
   }
 
   async function createProject(event) {
@@ -519,14 +525,24 @@ function App() {
   }
 
   async function analyzeClientMessage() {
-    if (!clientMessage.trim()) return;
+    if (!clientMessage.trim()) {
+      setWorkspaceMessage("أدخل رسالة العميل أولاً حتى يمكن تحليلها.");
+      return;
+    }
+    setClientAnalysisBusy(true);
+    setClientAnalysis("تم الضغط على زر التحليل. جارٍ إرسال الرسالة إلى Gemini...");
+    setWorkspaceMessage("بدأ تحليل رسالة العميل بواسطة Gemini.");
     try {
       const result = await apiRequest("/api/v1/ai/analyze-client-message", {
         method: "POST",
         body: JSON.stringify({ body_original: clientMessage })
       });
-      setClientAnalysis(result.analysis_and_reply);
-    } catch (error) { setWorkspaceMessage(error.message); }
+      setClientAnalysis(result.analysis_and_reply || "استجاب الخادم دون إرجاع تحليل.");
+      setWorkspaceMessage("اكتمل تحليل رسالة العميل بواسطة Gemini.");
+    } catch (error) {
+      setClientAnalysis("فشل تحليل الرسالة: " + error.message);
+      setWorkspaceMessage("فشل تحليل رسالة العميل: " + error.message);
+    } finally { setClientAnalysisBusy(false); }
   }
 
   async function addLocalOpportunity(event) {
@@ -554,19 +570,26 @@ function App() {
   async function analyzeOpportunity(item, key) {
     const description = item.description || item.description_text || item.summary || "";
     if (!description.trim()) {
-      setWorkspaceMessage("لا يتوفر وصف أصلي لهذه الوظيفة؛ لا يمكن إجراء تحليل موثوق دون الوصف.");
+      setOpportunityAnalysis((current) => ({ ...current, [key]: "تعذّر بدء التحليل: لا يتوفر الوصف الأصلي لهذه الوظيفة." }));
       return;
     }
-    setOpportunityAnalysis((current) => ({ ...current, [key]: "جارٍ تحليل الوظيفة باستخدام Gemini..." }));
+    setOpportunityBusy((current) => ({ ...current, [key]: true }));
+    setOpportunityAnalysis((current) => ({ ...current, [key]: "تم الضغط على الزر. جارٍ إرسال الوصف إلى Gemini..." }));
+    setWorkspaceMessage("بدأ تحليل الوظيفة بواسطة Gemini. ستظهر النتيجة أسفل الوظيفة عند اكتماله.");
     try {
       const result = await apiRequest("/api/v1/ai/analyze-opportunity", {
         method: "POST",
         body: JSON.stringify({ title: item.title || "وظيفة على Upwork", description })
       });
-      setOpportunityAnalysis((current) => ({ ...current, [key]: result.analysis_ar }));
+      const answer = result.analysis_ar || result.analysis || "";
+      if (!answer.trim()) throw new Error("استجاب الخادم دون إرجاع نص التحليل.");
+      setOpportunityAnalysis((current) => ({ ...current, [key]: answer }));
+      setWorkspaceMessage("اكتمل تحليل Gemini بنجاح. النتيجة معروضة أسفل الوظيفة.");
     } catch (error) {
-      setOpportunityAnalysis((current) => ({ ...current, [key]: "" }));
-      setWorkspaceMessage(error.message);
+      setOpportunityAnalysis((current) => ({ ...current, [key]: "فشل تحليل Gemini: " + error.message }));
+      setWorkspaceMessage("لم يكتمل تحليل الوظيفة: " + error.message);
+    } finally {
+      setOpportunityBusy((current) => ({ ...current, [key]: false }));
     }
   }
 
@@ -1094,7 +1117,7 @@ function App() {
                         {skills && <p className="agent-job-skills"><b>المهارات:</b> {skills}</p>}
                         {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل كما منحه المستقلون بعد العمل معه: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
                         <div className="form-actions live-job-actions">
-                          <button type="button" className="secondary-button" onClick={() => analyzeOpportunity(item, `live:${job.id}:${item.id || item.job_id || index}`)} disabled={!session}>تحليل الوظيفة بواسطة Gemini</button>
+                          <button type="button" className="secondary-button" onClick={() => analyzeOpportunity(item, `live:${job.id}:${item.id || item.job_id || index}`)} disabled={!session || !!opportunityBusy[`live:${job.id}:${item.id || item.job_id || index}`]}>{opportunityBusy[`live:${job.id}:${item.id || item.job_id || index}`] ? "جارٍ التحليل بواسطة Gemini..." : "تحليل الوظيفة بواسطة Gemini"}</button>
                           <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "interested")} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم بهذه الوظيفة" : "مهتم بهذه الوظيفة"}</button>
                           <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "ignored")} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
                           <button type="button" className="decision-button proposal-action" onClick={() => prepareLiveJobProposal(item)} disabled={!item.description && !item.description_text && !item.summary}>إعداد عرض لهذه الوظيفة</button>
@@ -1138,7 +1161,7 @@ function App() {
             <textarea rows="4" value={clientMessage} onChange={(e) => setClientMessage(e.target.value)} placeholder="ألصق رسالة العميل هنا" required />
             <div className="form-actions">
               <button className="secondary-button" type="submit">حفظ الرسالة الواردة</button>
-              <button className="text-button" type="button" onClick={analyzeClientMessage}>تحليل واقتراح رد</button>
+              <button className="text-button" type="button" onClick={analyzeClientMessage} disabled={clientAnalysisBusy}>تحليل واقتراح رد</button>
             </div>
           </form>}
           {clientAnalysis && <div className="status-card"><p>{clientAnalysis}</p></div>}
@@ -1225,7 +1248,7 @@ function App() {
           <form className="auth-form" onSubmit={createProposal}>
             <input value={proposalTitle} onChange={(e) => setProposalTitle(e.target.value)} placeholder="عنوان الفرصة" required />
             <textarea value={proposalDescription} onChange={(e) => setProposalDescription(e.target.value)} placeholder="وصف الوظيفة الأصلي" rows="4" />
-            <button type="button" className="secondary-button" onClick={generateProposalDraft} disabled={!session || !proposalTitle.trim() || !proposalDescription.trim()}>توليد مسودة بمساعدة AI</button>
+            <button type="button" className="secondary-button" onClick={generateProposalDraft} disabled={!session || proposalBusy || !proposalTitle.trim() || !proposalDescription.trim()}>{proposalBusy ? "جارٍ التوليد بواسطة Gemini..." : "توليد مسودة بمساعدة AI"}</button>
             <textarea value={proposalEnglish} onChange={(e) => setProposalEnglish(e.target.value)} placeholder="Cover letter (English)" rows="5" />
             <textarea value={proposalArabic} onChange={(e) => setProposalArabic(e.target.value)} placeholder="الترجمة العربية للمراجعة" rows="5" />
             <div className="form-actions"><button className="secondary-button" type="submit" disabled={!session}>{proposalEditingId ? "حفظ تعديلات المسودة" : "حفظ المسودة"}</button>{proposalEditingId && <button type="button" className="text-button" onClick={() => { setProposalEditingId(null); setProposalTitle(""); setProposalEnglish(""); setProposalArabic(""); }}>إلغاء التعديل</button>}</div>
