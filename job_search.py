@@ -18,10 +18,9 @@ def _parse_json_candidate(candidate: str) -> Any:
     # MCP/Codex sometimes serializes an already-serialized JSON document as text.
     # Decode one escaping layer at a time; never truncate or heuristically repair it.
     for _ in range(3):
-        if '\\"' not in current and '\\n' not in current:
+        if r'\\"' not in current:
             break
-        current = current.replace('\\"', '"').replace('\\/', '/')
-        current = current.replace('\\n', '\\n').replace('\\r', '\\r').replace('\\t', '\\t')
+        current = current.replace(r'\\"', '"').replace(r'\\/', '/')
         attempts.append(current)
     last_error = None
     for item in attempts:
