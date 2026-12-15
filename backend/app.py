@@ -438,7 +438,7 @@ def create_agent_job_details(
                 "user_id": f"eq.{claims['sub']}",
                 "upwork_job_id": f"eq.{payload.job_id.strip()}", "limit": "1"},
     )
-    if saved and saved[0].get("description_clean") and saved[0].get("description_status") != "incomplete":
+    if saved and saved[0].get("description_clean") and str(saved[0].get("description_status") or "").casefold() not in {"incomplete", "partial", "truncated"}:
         raise HTTPException(status_code=409, detail={
             "code": "job_description_already_saved",
             "message": "A complete description for this Upwork job is already saved locally; no get request was queued.",
