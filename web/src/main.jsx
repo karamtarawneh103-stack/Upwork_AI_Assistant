@@ -506,7 +506,7 @@ function App() {
     event?.preventDefault();
     if (!selectedAgentDeviceId) {
       setWorkspaceMessage("سجّل Windows Agent في حسابك أولاً حتى يمكن تنفيذ البحث عبر Upwork MCP.");
-      return;
+      return false;
     }
     setAgentJobBusy(true);
     const searchFilters = filtersOverride || filters;
@@ -549,8 +549,10 @@ function App() {
       const rows = await apiRequest("/api/v1/agent-jobs");
       applyAgentJobs(rows || []);
       if (created?.[0]?.id) setWorkspaceMessage("طلب البحث في قائمة الانتظار: " + created[0].id);
+      return true;
     } catch (error) {
       setWorkspaceMessage(error.message);
+      return false;
     } finally {
       setAgentJobBusy(false);
     }
@@ -767,6 +769,7 @@ function App() {
     setProposalEditorOpen(true);
     setProposalEditingId(proposal.id);
     setProposalTitle(proposal.title || "");
+    setProposalDescription("");
     setProposalEnglish(proposal.cover_letter_en || "");
     setProposalArabic(proposal.cover_letter_ar || "");
     setWorkspaceMessage("أنت تعدّل مسودة محفوظة. احفظ التعديلات بعد المراجعة.");
@@ -886,18 +889,18 @@ function App() {
     localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
   }
 
-  async function search(event) {
-    event.preventDefault();
-    if (filters.min_budget && filters.max_budget &&
-        Number(filters.min_budget) > Number(filters.max_budget)) {
+  async function search(event, searchFilters = filters) {
+    event?.preventDefault();
+    if (searchFilters.min_budget && searchFilters.max_budget &&
+        Number(searchFilters.min_budget) > Number(searchFilters.max_budget)) {
       setSourceMessage("الحد الأدنى للميزانية لا يمكن أن يتجاوز الحد الأعلى.");
       return;
     }
-    if (filters.project_duration && filters.payment_type === "fixed") {
+    if (searchFilters.project_duration && searchFilters.payment_type === "fixed") {
       setSourceMessage("مدة المشروع في مصدر Upwork تُطبّق على الوظائف بالساعة فقط. غيّر نوع الدفع إلى «بالساعة» أو أزل هذا القيد.");
       return;
     }
-    if (filters.project_duration && !filters.payment_type && (filters.min_budget || filters.max_budget)) {
+    if (searchFilters.project_duration && !searchFilters.payment_type && (searchFilters.min_budget || searchFilters.max_budget)) {
       setSourceMessage("لأن مدة المشروع تخص الوظائف بالساعة بينما الميزانية تخص السعر الثابت، اختر نوع الدفع أولاً حتى لا تُطبّق معايير متعارضة.");
       return;
     }
@@ -907,15 +910,16 @@ function App() {
     }
     setLoading(true);
     try {
-      await createAgentSearch(null, null, filters.q);
+      const submitted = await createAgentSearch(null, null, searchFilters.q, searchFilters);
+      if (!submitted) return;
       setActivePage("opportunities");
       const unsupported = [];
-      if (filters.min_client_hire_rate) unsupported.push("معدل توظيف العميل");
-      if (filters.min_client_spend) unsupported.push("الحد الأدنى لإنفاق العميل");
-      if (filters.contract_to_hire) unsupported.push("عقد قابل للتحول إلى توظيف");
-      if (filters.client_payment_verified === "false") unsupported.push("العملاء غير الموثقين فقط");
-      if (filters.sort_by === "budget_high" || filters.sort_by === "budget_low") unsupported.push("ترتيب الميزانية");
-      if (filters.posted_within_days && filters.q.trim()) unsupported.push("تاريخ النشر مع كلمات البحث");
+      if (searchFilters.min_client_hire_rate) unsupported.push("معدل توظيف العميل");
+      if (searchFilters.min_client_spend) unsupported.push("الحد الأدنى لإنفاق العميل");
+      if (searchFilters.contract_to_hire) unsupported.push("عقد قابل للتحول إلى توظيف");
+      if (searchFilters.client_payment_verified === "false") unsupported.push("العملاء غير الموثقين فقط");
+      if (searchFilters.sort_by === "budget_high" || searchFilters.sort_by === "budget_low") unsupported.push("ترتيب الميزانية");
+      if (searchFilters.posted_within_days && searchFilters.q.trim()) unsupported.push("تاريخ النشر مع كلمات البحث");
       setSourceMessage(unsupported.length
         ? "أُرسل البحث إلى Upwork. تنبيه: لم تُطبّق هذه المعايير لعدم دعمها في مصدر Upwork: " + unsupported.join("، ") + "."
         : "أُرسل البحث المتقدم إلى Upwork MCP عبر جهازك. ستظهر النتائج بعد اكتمال الطلب.");
