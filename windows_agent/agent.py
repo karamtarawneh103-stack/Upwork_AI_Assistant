@@ -489,7 +489,7 @@ def run(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Upwork AI Assistant Windows Agent")
-    parser.add_argument("--api-url", default=os.getenv("UPWORK_API_BASE_URL", "https://upwork-ai-assistant-api-pvoy.onrender.com"))
+    parser.add_argument("--api-url", default=os.getenv("UPWORK_API_BASE_URL", "https://examora-ai-nowy.onrender.com"))
     parser.add_argument("--register", action="store_true", help="Register this Windows device again.")
     parser.add_argument("--device-name", help="Human-readable device name.")
     parser.add_argument("--sync-json", help="Import a JSON file of records explicitly exported/provided by you.")
