@@ -356,13 +356,13 @@ def register_agent_device(
     token: str = Depends(_access_token),
     claims: dict[str, Any] = Depends(get_current_user),
 ) -> Any:
-    """Register a device under the verified account; no machine secret is stored."""
-    return _supabase_rest_request(
-        "POST", "agent_devices", token,
-        params={"select": "id,device_name,created_at"},
-        json_body={"user_id": claims["sub"], "device_name": payload.device_name.strip()},
+    """Atomically register this login and enforce the user's device-retention preference."""
+    rows = _supabase_rest_request(
+        "POST", "rpc/register_agent_device", token,
+        json_body={"p_device_name": payload.device_name.strip()},
         prefer="return=representation",
     )
+    return rows
 
 
 @app.post("/api/v1/agent-devices/{device_id}/heartbeat")
