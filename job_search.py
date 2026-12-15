@@ -160,3 +160,180 @@ class JobSearchSession:
         if self.current_index + 1 >= len(self.pages): return None
         self.current_index += 1
         return self.current
+
+
+# Canonical Upwork record normalization. This layer accepts only source fields;
+# it never derives a full description from snippets, previews or summaries.
+from datetime import datetime, timezone
+from html import unescape
+
+
+def _first_value(mapping: Any, paths: tuple[str, ...]) -> Any:
+    for path in paths:
+        value: Any = mapping
+        for part in path.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        if value not in (None, ""):
+            return value
+    return None
+
+
+def _clean_description(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    value = unescape(value)
+    value = re.sub(r"<untrusted_participant_content\\b[^>]*>", "", value, flags=re.I)
+    value = re.sub(r"</untrusted_participant_content\\s*>", "", value, flags=re.I)
+    value = re.sub(r"<[^>]+>", " ", value)
+    return re.sub(r"\\s+", " ", value).strip()
+
+
+def _iso_timestamp(value: Any) -> str | None:
+    if value in (None, ""):
+        return None
+    try:
+        if isinstance(value, (int, float)):
+            stamp = float(value)
+            if stamp > 10_000_000_000:
+                stamp /= 1000
+            return datetime.fromtimestamp(stamp, tz=timezone.utc).isoformat()
+        raw = str(value).strip()
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).isoformat()
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    match = re.search(r"-?\\d+(?:[,.]\\d+)?", str(value).replace(",", ""))
+    if not match:
+        return None
+    try:
+        return float(match.group(0))
+    except ValueError:
+        return None
+
+
+def _proposal_range(job: dict[str, Any]) -> tuple[int | None, int | None, str | None]:
+    exact = _number(_first_value(job, ("proposal_count", "proposals_count", "proposalsCount", "proposals")))
+    tier = _first_value(job, ("proposals_tier", "proposals_label", "proposal_range"))
+    if exact is not None:
+        count = max(0, int(exact))
+        return count, count, f"{count} عرضاً"
+    if not isinstance(tier, str):
+        return None, None, None
+    label = tier.strip()
+    normalized = label.casefold()
+    ranges = (
+        (r"(?:fewer than|less than)\\s*5|أقل من\\s*5", 0, 4),
+        (r"5\\s*(?:to|-)\\s*10", 5, 10),
+        (r"10\\s*(?:to|-)\\s*15", 10, 15),
+        (r"15\\s*(?:to|-)\\s*20", 15, 20),
+        (r"20\\s*(?:to|-)\\s*50", 20, 50),
+        (r"50\\s*\\+|50 plus|50 or more", 50, None),
+    )
+    for pattern, low, high in ranges:
+        if re.search(pattern, normalized, re.I):
+            arabic = f"أكثر من {low - 1} عرضاً" if high is None else f"{low}–{high} عرضاً"
+            return low, high, arabic
+    return None, None, label
+
+
+def _opportunity_score(published_at: str | None, proposals_min: int | None,
+                       client_verified: bool | None, client_rating: float | None) -> int:
+    score = 0
+    if published_at:
+        try:
+            age_hours = max(0.0, (datetime.now(timezone.utc) -
+                datetime.fromisoformat(published_at.replace("Z", "+00:00"))).total_seconds() / 3600)
+            score += 40 if age_hours <= 1 else 30 if age_hours <= 24 else 20 if age_hours <= 72 else 10 if age_hours <= 168 else 0
+        except ValueError:
+            pass
+    if proposals_min is not None:
+        score += 30 if proposals_min < 5 else 24 if proposals_min < 10 else 18 if proposals_min < 20 else 10 if proposals_min < 50 else 0
+    if client_verified is True:
+        score += 15
+    if client_rating is not None:
+        score += round(max(0.0, min(5.0, client_rating)) / 5 * 15)
+    return max(0, min(100, int(score)))
+
+
+def normalize_upwork_job(job: dict[str, Any], fetched_at: str | None = None) -> dict[str, Any]:
+    """Convert one actual Upwork MCP job into the canonical DB payload."""
+    if not isinstance(job, dict):
+        raise JobReadError("An Upwork job must be an object.")
+    job_id = _first_value(job, ("upwork_job_id", "id", "job_id", "jobId", "external_job_id"))
+    title = _first_value(job, ("title", "job_title"))
+    if job_id in (None, "") or not isinstance(title, str) or not title.strip():
+        raise JobReadError("Upwork job is missing its stable ID or title.")
+    description = _clean_description(_first_value(job, (
+        "full_description", "description", "description_text", "content.description",
+        "job_description", "details.description", "details.content.description",
+    )))
+    # A snippet is deliberately never promoted to description_clean.
+    snippet = _first_value(job, ("description_snippet", "snippet", "search_preview"))
+    description_status = "full" if description else ("incomplete" if snippet else "missing")
+    client = job.get("client") if isinstance(job.get("client"), dict) else {}
+    client_verified_raw = _first_value(client, ("payment_verified", "is_payment_verified", "verified"))
+    verification = str(_first_value(client, ("verification_status", "payment_verification_status")) or "").casefold()
+    client_verified = client_verified_raw if isinstance(client_verified_raw, bool) else (
+        True if "verified" in verification else False if "unverified" in verification else None)
+    proposals_min, proposals_max, proposals_label = _proposal_range(job)
+    budget_type_raw = str(_first_value(job, ("budget_type", "job_type", "type")) or "").casefold()
+    budget_type = "hourly" if "hour" in budget_type_raw else "fixed" if "fixed" in budget_type_raw else None
+    budget = job.get("budget") if isinstance(job.get("budget"), dict) else {}
+    budget_min = _number(_first_value(job, ("budget_min", "rate_min", "budget.min", "budget.minimum", "budget.amount")))
+    budget_max = _number(_first_value(job, ("budget_max", "rate_max", "budget.max", "budget.maximum", "budget.amount")))
+    published_at = _iso_timestamp(_first_value(job, ("published_at", "published_date", "created_at", "created_date", "posted_at")))
+    fetched = _iso_timestamp(fetched_at) or datetime.now(timezone.utc).isoformat()
+    rating = _number(_first_value(client, ("rating", "score")))
+    reviews = _number(_first_value(client, ("total_reviews", "reviews_count", "review_count")))
+    country = _first_value(client, ("country", "country_name", "location.country"))
+    return {
+        "upwork_job_id": str(job_id).strip(),
+        "title": title.strip(),
+        "description_clean": description,
+        "description_status": description_status,
+        "published_at": published_at,
+        "fetched_at": fetched,
+        "budget_type": budget_type,
+        "budget_min": budget_min,
+        "budget_max": budget_max,
+        "proposals_min": proposals_min,
+        "proposals_max": proposals_max,
+        "proposals_label": proposals_label,
+        "last_synced_at": fetched,
+        "client_verified": client_verified,
+        "client_rating": rating,
+        "client_reviews_count": int(reviews) if reviews is not None else None,
+        "client_country": str(country).strip() if country else None,
+        "opportunity_score": _opportunity_score(published_at, proposals_min, client_verified, rating),
+        "source_payload": job,
+    }
+
+
+def normalize_upwork_jobs(payload: Any) -> list[dict[str, Any]]:
+    """Extract real jobs from search/get MCP envelopes and normalize without inventing rows."""
+    value = unwrap_mcp(payload)
+    if isinstance(value, dict):
+        for key in ("jobs", "results", "items"):
+            rows = value.get(key)
+            if isinstance(rows, list):
+                return [normalize_upwork_job(row) for row in rows if isinstance(row, dict)]
+        for key in ("job", "data", "result", "posting"):
+            nested = value.get(key)
+            if isinstance(nested, dict):
+                try:
+                    return [normalize_upwork_job(nested)]
+                except JobReadError:
+                    continue
+        return [normalize_upwork_job(value)]
+    if isinstance(value, list):
+        return [normalize_upwork_job(row) for row in value if isinstance(row, dict)]
+    raise JobReadError("Upwork MCP did not return a job object or jobs list.")
