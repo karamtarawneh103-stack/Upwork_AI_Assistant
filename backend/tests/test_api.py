@@ -605,6 +605,21 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["params"]["client_rating"], "gte.4.5")
         self.assertEqual(request.call_args.kwargs["params"]["order"], "opportunity_score.desc.nullslast")
 
+    def test_upwork_job_lookup_can_target_exact_ids_without_upwork_calls(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        mocked = Mock(status_code=200, content=b'[]')
+        mocked.json.return_value = []
+        with patch("backend.app.verify_access_token", return_value=claims):
+            with patch("backend.app.httpx.request", return_value=mocked) as request:
+                response = self.client.get(
+                    "/api/v1/upwork-jobs",
+                    headers={"Authorization": "Bearer user-token"},
+                    params={"upwork_job_ids": "123,~02abc", "include_ignored": "true"},
+                )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.call_args.kwargs["params"]["upwork_job_id"], "in.(123,~02abc)")
+
+
 
 if __name__ == "__main__":
     unittest.main()
