@@ -137,11 +137,7 @@ function App() {
   const [clientMessage, setClientMessage] = useState("");
   const [clientMessages, setClientMessages] = useState([]);
   const [clientAnalysis, setClientAnalysis] = useState("");
-  const [agentDevices, setAgentDevices] = useState([]);
-  const [agentJobs, setAgentJobs] = useState([]);
-  const [selectedAgentDeviceId, setSelectedAgentDeviceId] = useState("");
-  const [agentSearchQuery, setAgentSearchQuery] = useState("");
-  const [agentJobBusy, setAgentJobBusy] = useState(false);
+  const [sourceSearchBusy, setSourceSearchBusy] = useState(false);
   const [upworkJobs, setUpworkJobs] = useState([]);
   const [upworkJobsLoading, setUpworkJobsLoading] = useState(false);
   const [jobFilters, setJobFilters] = useState({
@@ -258,27 +254,8 @@ function App() {
   }
 
   async function fetchFullJobDetails(item) {
-    if (!selectedAgentDeviceId || !item?.upwork_job_id) {
-      setWorkspaceMessage("يلزم اختيار جهاز Windows متصل ومعرّف وظيفة صالح."); return;
-    }
-    setAgentJobBusy(true);
-    try {
-      await apiRequest("/api/v1/agent-jobs/details", {
-        method: "POST",
-        body: JSON.stringify({ device_id: selectedAgentDeviceId, job_id: item.upwork_job_id })
-      });
-      await refreshAgentJobs();
-      setWorkspaceMessage("أُرسل طلب جلب التفاصيل الكاملة لهذه الوظيفة عبر find_jobs.get. سيُحفظ الوصف فقط إذا كان الحالي فارغاً أو ناقصاً.");
-    } catch (error) { setWorkspaceMessage("تعذر طلب تفاصيل الوظيفة: " + error.message); }
-    finally { setAgentJobBusy(false); }
-  }
-
-  function applyAgentJobs(rows) {
-    const jobs = Array.isArray(rows) ? rows : [];
-    setAgentJobs(jobs);
-    const verified = jobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
-    if (verified) setSourceMessage("متصل — تم التحقق من مصدر Upwork عبر MCP. آخر نتيجة: " +
-      new Date(verified.finished_at || verified.created_at).toLocaleString());
+    if (!item?.upwork_job_id) return;
+    setWorkspaceMessage("جلب التفاصيل الكاملة من Upwork غير متاح حالياً: لم يُعتمد بعد اتصال سحابي رسمي للتطبيق. لم نستخدم مقتطفاً بديلاً أو بيانات تخمينية.");
   }
 
   async function loadWorkspace() {
@@ -287,12 +264,9 @@ function App() {
       setProposals([]);
       setLocalOpportunities([]);
       setClients([]);
-      setAgentDevices([]);
-      setAgentJobs([]);
       setSavedOpportunities([]);
       setIgnoredOpportunities([]);
       setOpportunityDecisions({});
-      setSelectedAgentDeviceId("");
       setProjectTasks({});
       return;
     }
@@ -308,24 +282,7 @@ function App() {
       setProposals(proposalRows || []);
       setLocalOpportunities(opportunityRows || []);
       setClients(clientRows || []);
-      try {
-        const [deviceRows, jobRows] = await Promise.all([
-          apiRequest("/api/v1/agent-devices"),
-          apiRequest("/api/v1/agent-jobs")
-        ]);
-        setAgentDevices(deviceRows || []);
-        applyAgentJobs(jobRows || []);
-        setSelectedAgentDeviceId((current) =>
-          current && (deviceRows || []).some((device) => device.id === current)
-            ? current
-            : (deviceRows || []).find((device) => !device.revoked_at)?.id || ""
-        );
-      } catch (agentError) {
-        setAgentDevices([]);
-        setAgentJobs([]);
-        setWorkspaceMessage(agentError.message);
-      }
-      if (profileRow) setProfile({
+device loading      if (profileRow) setProfile({
         display_name: profileRow.display_name || "",
         experience_level: profileRow.experience_level || "",
         english_level: profileRow.english_level || "",
@@ -383,22 +340,7 @@ function App() {
     return () => { active = false; };
   }, [session?.user?.id]);
 
-  useEffect(() => {
-    const hasActiveJobs = agentJobs.some((job) => ["pending", "running"].includes(job.status));
-    if (!session?.access_token || !hasActiveJobs) return undefined;
-    const timer = window.setInterval(async () => {
-      try {
-        const response = await fetch(`${API_BASE_URL}/api/v1/agent-jobs`, {
-          headers: { Authorization: `Bearer ${session.access_token}` }
-        });
-        if (response.ok) {
-          applyAgentJobs(await response.json());
-          await loadUpworkJobs();
-        }
-      } catch { /* Keep the last known state; manual refresh remains available. */ }
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [session?.access_token, agentJobs.some((job) => ["pending", "running"].includes(job.status))]);
+  // Cloud provider calls are user-initiated; no local device heartbeat or polling is used.
 
 
   function addPortfolioDraft(event) {
@@ -541,68 +483,41 @@ function App() {
 
 
 
-  async function createAgentSearch(event, cursor = null, queryOverride = undefined, filtersOverride = null) {
-    event?.preventDefault();
-    if (!selectedAgentDeviceId) {
-      setWorkspaceMessage("سجّل Windows Agent في حسابك أولاً حتى يمكن تنفيذ البحث عبر Upwork MCP.");
+  async function requestOpportunitySearch(searchFilters = filters) {
+    if (!session?.access_token) {
+      setSourceMessage("سجّل الدخول أولاً. لا يلزم تثبيت أو تشغيل أي برنامج على جهازك.");
       return false;
     }
-    setAgentJobBusy(true);
-    const searchFilters = filtersOverride || filters;
+    setSourceSearchBusy(true);
     try {
-      const skills = searchFilters.skills.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 5);
-      const durationMap = {
-        less_than_month: "less_than_1_month",
-        one_to_three_months: "1_to_3_months",
-        three_to_six_months: "3_to_6_months",
-        more_than_six_months: "more_than_6_months"
+      const params = new URLSearchParams();
+      const mapping = {
+        q: "q", payment_type: "payment_type", experience_level: "experience_level",
+        min_budget: "min_budget", max_budget: "max_budget", skills: "skills",
+        posted_within_days: "posted_within_days", project_duration: "project_duration",
+        hours_per_week: "hours_per_week", client_country: "client_country",
+        min_client_hire_rate: "min_client_hire_rate", min_client_spend: "min_client_spend",
+        max_proposals: "max_proposals", contract_to_hire: "contract_to_hire", sort_by: "sort_by"
       };
-      const effectiveJobType = searchFilters.payment_type || (searchFilters.project_duration ? "hourly" : (searchFilters.min_budget || searchFilters.max_budget) ? "fixed" : null);
-      const hourly = effectiveJobType === "hourly";
-      const verified = searchFilters.client_payment_verified === "true" ? true : null;
-      const created = await apiRequest("/api/v1/agent-jobs", {
-        method: "POST",
-        body: JSON.stringify({
-          device_id: selectedAgentDeviceId,
-          query: (queryOverride !== undefined ? queryOverride : agentSearchQuery).trim() || null,
-          skills,
-          job_type: effectiveJobType,
-          experience_level: searchFilters.experience_level === "entry" ? "entry_level" : searchFilters.experience_level || null,
-          budget_min: !hourly && searchFilters.min_budget ? Number(searchFilters.min_budget) : null,
-          budget_max: !hourly && searchFilters.max_budget ? Number(searchFilters.max_budget) : null,
-          rate_min: hourly && searchFilters.min_budget ? Number(searchFilters.min_budget) : null,
-          rate_max: hourly && searchFilters.max_budget ? Number(searchFilters.max_budget) : null,
-          duration: durationMap[searchFilters.project_duration] || null,
-          workload: searchFilters.hours_per_week === "less_than_30" ? "part_time" : searchFilters.hours_per_week === "30_plus" ? "full_time" : null,
-          location: searchFilters.client_country.trim() || null,
-          verified_payment_only: verified,
-          proposals_max: searchFilters.max_proposals ? Number(searchFilters.max_proposals) : null,
-          days_posted: !((queryOverride !== undefined ? queryOverride : agentSearchQuery).trim()) && searchFilters.posted_within_days ? Number(searchFilters.posted_within_days) : null,
-          sort: searchFilters.sort_by === "newest" ? "recency" : searchFilters.sort_by === "client_spend" ? "client_total_charge" : searchFilters.sort_by === "best_match" && !skills.length ? "relevance" : null,
-          include_full_details: true,
-          mode: "most_recent",
-          cursor
-        })
-      });
-      setWorkspaceMessage("أُرسل طلب البحث إلى Windows Agent. اترك البرنامج المحلي متصلاً حتى تظهر النتائج الكاملة.");
-      const rows = await apiRequest("/api/v1/agent-jobs");
-      applyAgentJobs(rows || []);
-      if (created?.[0]?.id) setWorkspaceMessage("طلب البحث في قائمة الانتظار: " + created[0].id);
+      for (const [key, queryKey] of Object.entries(mapping)) {
+        const value = searchFilters[key];
+        if (value !== "" && value !== null && value !== undefined) params.set(queryKey, String(value));
+      }
+      if (searchFilters.client_payment_verified !== "") {
+        params.set("client_payment_verified", String(searchFilters.client_payment_verified === "true"));
+      }
+      const result = await apiRequest("/api/v1/opportunities?" + params.toString());
+      if (Array.isArray(result)) {
+        await loadUpworkJobs();
+        setSourceMessage("اكتمل طلب البحث من مصدر الوظائف المعتمد.");
+      }
       return true;
     } catch (error) {
-      setWorkspaceMessage(error.message);
+      setSourceMessage(error.message || "مصدر Upwork السحابي غير متاح حالياً.");
       return false;
     } finally {
-      setAgentJobBusy(false);
+      setSourceSearchBusy(false);
     }
-  }
-
-  async function refreshAgentJobs() {
-    try {
-      const rows = await apiRequest("/api/v1/agent-jobs");
-      applyAgentJobs(rows || []);
-      await loadUpworkJobs();
-    } catch (error) { setWorkspaceMessage(error.message); }
   }
 
   async function createClient(event) {
@@ -992,25 +907,14 @@ function App() {
       setSourceMessage("لأن مدة المشروع تخص الوظائف بالساعة بينما الميزانية تخص السعر الثابت، اختر نوع الدفع أولاً حتى لا تُطبّق معايير متعارضة.");
       return;
     }
-    if (!session?.access_token || !selectedAgentDeviceId) {
-      setSourceMessage("سجّل الدخول واختر جهاز Windows المتصل لتنفيذ البحث الحقيقي عبر Upwork MCP.");
+    if (!session?.access_token) {
+      setSourceMessage("سجّل الدخول أولاً. لا يحتاج التطبيق إلى Windows Agent أو برنامج محلي.");
       return;
     }
     setLoading(true);
     try {
-      const submitted = await createAgentSearch(null, null, searchFilters.q, searchFilters);
-      if (!submitted) return;
-      setActivePage("opportunities");
-      const unsupported = [];
-      if (searchFilters.min_client_hire_rate) unsupported.push("معدل توظيف العميل");
-      if (searchFilters.min_client_spend) unsupported.push("الحد الأدنى لإنفاق العميل");
-      if (searchFilters.contract_to_hire) unsupported.push("عقد قابل للتحول إلى توظيف");
-      if (searchFilters.client_payment_verified === "false") unsupported.push("العملاء غير الموثقين فقط");
-      if (searchFilters.sort_by === "budget_high" || searchFilters.sort_by === "budget_low") unsupported.push("ترتيب الميزانية");
-      if (searchFilters.posted_within_days && searchFilters.q.trim()) unsupported.push("تاريخ النشر مع كلمات البحث");
-      setSourceMessage(unsupported.length
-        ? "أُرسل البحث إلى Upwork. تنبيه: لم تُطبّق هذه المعايير لعدم دعمها في مصدر Upwork: " + unsupported.join("، ") + "."
-        : "أُرسل البحث المتقدم إلى Upwork MCP عبر جهازك. ستظهر النتائج بعد اكتمال الطلب.");
+      const submitted = await requestOpportunitySearch(searchFilters);
+      if (submitted) setActivePage("opportunities");
     } finally {
       setLoading(false);
     }
@@ -1027,7 +931,6 @@ function App() {
       return;
     }
     setFilters(selectedFilters);
-    setAgentSearchQuery(selectedFilters.q || "");
     setSourceMessage("جارٍ تنفيذ عملية البحث المحفوظة: " + item.name);
     await search(null, selectedFilters);
   }
@@ -1099,10 +1002,7 @@ function App() {
   });
   const latestUpworkSync = upworkJobs.reduce((latest, row) =>
     !latest || (row.last_synced_at && row.last_synced_at > latest) ? row.last_synced_at : latest,
-    agentJobs.find((job) => job.status === "completed")?.finished_at || null);
-
-  const latestAgentResult = agentJobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
-  const latestAgentData = latestAgentResult ? parseAgentSearchResult(latestAgentResult) : null;
+    null);
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -1252,7 +1152,7 @@ function App() {
         </section>
 
         <section className="section-heading" id="opportunities">
-          <div><span className="eyebrow">بحث متقدم</span><h2>معايير البحث المتقدم</h2><p>تُرسل المعايير المدعومة مباشرة إلى Upwork عبر MCP على جهاز Windows المتصل، وتُعرض النتائج الحقيقية فقط.</p></div>
+          <div><span className="eyebrow">بحث متقدم</span><h2>معايير البحث المتقدم</h2><p>تُرسل المعايير إلى موصل سحابي رسمي عند اعتماده من Upwork. لا يتطلب التطبيق تثبيت برنامج محلي، ولا يعرض بيانات تجريبية.</p></div>
           <span className="source-tag">بيانات حقيقية فقط</span>
         </section>
 
@@ -1274,7 +1174,7 @@ function App() {
           <label className="field"><span>عقد قابل للتحول إلى توظيف</span><select value={filters.contract_to_hire} onChange={(e) => update("contract_to_hire", e.target.value)}><option value="">الكل</option><option value="true">نعم</option><option value="false">لا</option></select></label>
           <label className="field"><span>ترتيب النتائج</span><select value={filters.sort_by} onChange={(e) => update("sort_by", e.target.value)}><option value="newest">الأحدث</option><option value="budget_high">الميزانية الأعلى</option><option value="budget_low">الميزانية الأقل</option><option value="client_spend">إنفاق العميل</option><option value="best_match">أفضل مطابقة</option></select></label>
           <div className="form-actions">
-            <button className="primary-button" type="submit" disabled={loading || agentJobBusy || !session || !selectedAgentDeviceId}>{loading || agentJobBusy ? "جارٍ إرسال البحث..." : "بحث بالمعايير المحددة ←"}</button>
+            <button className="primary-button" type="submit" disabled={loading || sourceSearchBusy || !session}>{loading || sourceSearchBusy ? "جارٍ التحقق من المصدر..." : "بحث بالمعايير المحددة ←"}</button>
             <button className="text-button" type="button" onClick={() => setFilters(initialFilters)}>مسح الفلاتر</button>
           </div>
         </form>
@@ -1288,7 +1188,7 @@ function App() {
           {savedSearches.length === 0 ? <p className="empty-saved">لا توجد عمليات بحث محفوظة.</p> :
             <div className="saved-list">{savedSearches.map((item) => <div className="saved-item saved-search-row" key={item.id}>
               <button type="button" className="saved-load" onClick={() => loadSearch(item)}>{item.name}</button>
-              <button type="button" className="saved-search-run" onClick={() => executeSavedSearch(item)} disabled={!session || !selectedAgentDeviceId || agentJobBusy}>{agentJobBusy ? "جارٍ التنفيذ..." : "▶ تنفيذ البحث"}</button>
+              <button type="button" className="saved-search-run" onClick={() => executeSavedSearch(item)} disabled={!session || sourceSearchBusy}>{sourceSearchBusy ? "جارٍ التنفيذ..." : "▶ تنفيذ البحث"}</button>
               <button type="button" className="saved-delete" aria-label={`حذف ${item.name}`} onClick={() => deleteSearch(item.id)}>حذف</button>
             </div>)}</div>}
         </section>
@@ -1298,27 +1198,17 @@ function App() {
 
 
 
-        <section className="workspace-section" id="upwork-mcp">
+        <section className="workspace-section" id="upwork-cloud-source">
           <div className="section-heading mcp-heading">
-            <div className="mcp-heading-title"><h2>البحث المباشر عبر Upwork MCP</h2>
-              <span className="info-tooltip" tabIndex="0" aria-label="معلومات الاتصال">i<span role="tooltip">يُنفّذ البحث على جهاز Windows المسجّل والمتصل بحساب Upwork عبر OAuth الرسمي. لا تُرسل بيانات تسجيل الدخول أو رموز OAuth إلى الخادم.</span></span>
-            </div>
+            <div className="mcp-heading-title"><h2>مصدر وظائف Upwork السحابي</h2></div>
           </div>
-          <form className="agent-search-toolbar" onSubmit={createAgentSearch}>
-            <span className={`agent-device-dot ${health === "ok" && selectedAgentDeviceId ? "online" : health === "checking" ? "checking" : "offline"}`} title={health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"} aria-label={health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"}></span>
-            <select aria-label="جهاز Windows المتصل" value={selectedAgentDeviceId} onChange={(event) => setSelectedAgentDeviceId(event.target.value)}>
-              <option value="">اختر جهاز Windows مسجلاً</option>
-              {agentDevices.filter((device) => !device.revoked_at).map((device) =>
-                <option key={device.id} value={device.id}>{device.device_name}</option>
-              )}
-            </select>
-            <input value={agentSearchQuery} onChange={(event) => setAgentSearchQuery(event.target.value)} placeholder="كلمات البحث في Upwork" />
-            <button className="primary-button" type="submit" disabled={!session || !selectedAgentDeviceId || agentJobBusy}>
-              {agentJobBusy ? "جارٍ الإرسال..." : "مزامنة / جلب وظائف جديدة"}
-            </button>
-            <span className="last-upwork-sync">آخر تحديث من Upwork: {latestUpworkSync ? formatRelativeArabicDate(latestUpworkSync) : "لم تتم المزامنة بعد"}</span>
-            <button className="text-button" type="button" onClick={refreshAgentJobs} disabled={!session}>تحديث النتائج</button>
-          </form>
+          <div className="agent-feed-status" aria-live="polite">
+            <span className={`feed-status-dot ${opportunitySourceConnected ? "online" : "offline"}`}></span>
+            <strong>{opportunitySourceConnected ? "مصدر Upwork متصل" : "اتصال Upwork السحابي غير معتمد بعد"}</strong>
+            <span>{sourceMessage}</span>
+            <span className="last-upwork-sync">آخر تحديث محفوظ: {latestUpworkSync ? formatRelativeArabicDate(latestUpworkSync) : "لا توجد مزامنة محفوظة"}</span>
+          </div>
+          <p className="empty-saved">لن تحتاج إلى Windows Agent أو Chrome محلي. البحث المباشر سيُفعّل بعد اعتماد Upwork لاتصال سحابي تجاري ومصادقة OAuth الخاصة بالتطبيق. تبقى الوظائف المحفوظة وبيانات مساحة العمل متاحة.</p>
           <div className="upwork-db-filter-panel">
             <div className="upwork-db-filter-heading">
               <strong>الوظائف المحفوظة — قراءة مباشرة من قاعدة البيانات</strong>
@@ -1342,21 +1232,11 @@ function App() {
           </div>
           <div className="agent-feed-status" aria-live="polite">
             <span className={`feed-status-dot ${opportunitySourceConnected ? "online" : "offline"}`}></span>
-            <strong>{agentJobBusy ? "جارٍ تنفيذ البحث" : latestAgentResult ? "بحث Upwork · مكتمل" : "حالة البحث"}</strong>
+            <strong>الوظائف المحفوظة</strong>
             <span>{sourceMessage}</span>
-            <span className="feed-count">{unifiedAgentJobs.length.toLocaleString("ar")} وظيفة فريدة</span>
-            <details className="agent-history-dropdown">
-              <summary>سجل الدفعات ({agentJobs.length})</summary>
-              <div>{agentJobs.map((entry) => <p key={entry.id}>{entry.status === "completed" ? "مكتمل" : entry.status === "running" ? "قيد التنفيذ" : entry.status === "pending" ? "في الانتظار" : entry.status} · {formatRelativeArabicDate(entry.created_at)}</p>)}</div>
-            </details>
+            <span className="feed-count">{unifiedAgentJobs.length.toLocaleString("ar")} وظيفة محفوظة</span>
           </div>
-          {!agentDevices.some((device) => !device.revoked_at) &&
-            <p className="empty-saved">لم يُسجَّل جهاز Windows بعد. يجب تشغيل Windows Agent وتسجيله أولاً.</p>}
           <div className="agent-job-history">
-            {agentJobs.filter((job) => ["pending", "running"].includes(job.status)).map((job) => <article className="agent-job-entry" key={job.id}>
-              <div className="agent-job-heading"><strong>{job.status === "running" ? "بحث قيد التنفيذ" : "بحث في الانتظار"}</strong><small>{formatRelativeArabicDate(job.created_at)}</small></div>
-              {job.error_message && <p className="agent-error">{job.error_message}</p>}
-            </article>)}
             {unifiedAgentJobs.length > 0 && <div className="agent-job-cards">
               {unifiedAgentJobs.map(({job,item,result}, index) => {
                 const url = item.url || item.job_url || item.link;
@@ -1392,7 +1272,7 @@ function App() {
                       {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
                     </div>
                     {description && <section className="agent-job-description"><h4>وصف الوظيفة الأصلي</h4><p>{description}</p></section>}
-                    {!description && <div className="agent-job-description-missing"><p>لم يرسل مصدر Upwork الوصف الكامل لهذه الوظيفة. لم نعرض مقتطفاً أو ملخصاً على أنه الوصف الأصلي.</p>{item.description_fetch_error && <p className="agent-error">سبب تعذر جلب تفاصيل هذه الوظيفة: {item.description_fetch_error}</p>}<button type="button" className="secondary-button" onClick={() => fetchFullJobDetails(item)} disabled={!selectedAgentDeviceId || agentJobBusy}>{agentJobBusy ? "جارٍ طلب التفاصيل..." : "جلب الوصف الكامل من Upwork"}</button></div>}
+                    {!description && <div className="agent-job-description-missing"><p>لم يرسل مصدر Upwork الوصف الكامل لهذه الوظيفة. لم نعرض مقتطفاً أو ملخصاً على أنه الوصف الأصلي.</p>{item.description_fetch_error && <p className="agent-error">سبب تعذر جلب تفاصيل هذه الوظيفة: {item.description_fetch_error}</p>}<button type="button" className="secondary-button" onClick={() => fetchFullJobDetails(item)} disabled={!opportunitySourceConnected}>{opportunitySourceConnected ? "جلب الوصف الكامل من Upwork" : "التفاصيل غير متاحة حالياً"}</button></div>}
                     {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
                     {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
                     <div className="form-actions live-job-actions">
@@ -1410,20 +1290,9 @@ function App() {
                 </details>;
               })}
             </div>}
-            {unifiedAgentJobs.length === 0 && <div className="task-empty"><strong>{upworkJobsLoading ? "جارٍ قراءة الوظائف المحفوظة..." : "لا توجد وظائف محفوظة بعد"}</strong><p>اضغط زر المزامنة اليدوية لجلب وظائف حقيقية من Upwork، أو غيّر الفلاتر لعرض السجلات المحلية.</p></div>}
+            {unifiedAgentJobs.length === 0 && <div className="task-empty"><strong>{upworkJobsLoading ? "جارٍ قراءة الوظائف المحفوظة..." : "لا توجد وظائف محفوظة بعد"}</strong><p>يمكنك استعراض السجلات المحفوظة واستيراد بياناتك المحلية. البحث المباشر سيظهر هنا بعد اعتماد مصدر Upwork السحابي.</p></div>}
           </div>
-          {(() => {
-            const latest = agentJobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
-            const data = latest ? parseAgentSearchResult(latest) : null;
-            return data?.hasMore && data?.next_cursor ? (
-              <button type="button" className="secondary-button load-more-jobs"
-                disabled={agentJobBusy || agentJobs.some((job) => ["pending", "running"].includes(job.status))}
-                onClick={() => createAgentSearch(null, data.next_cursor)}>
-                {agentJobs.some((job) => ["pending", "running"].includes(job.status))
-                  ? "جارٍ جلب الدفعة التالية..." : agentJobBusy ? "جارٍ إرسال الطلب..." : "تحميل المزيد من الوظائف"}
-              </button>
-            ) : null;
-          })()}
+
         </section>
 
         <section className="workspace-section" id="clients">
