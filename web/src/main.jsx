@@ -12,6 +12,17 @@ const initialFilters = {
   contract_to_hire: "", sort_by: "newest"
 };
 const SAVED_SEARCHES_KEY = "upwork-ai-assistant.saved-searches.v1";
+const dataCategoryLabels = {
+  upwork_jobs: "وظائف Upwork المحفوظة",
+  opportunity_decisions: "قرارات الاهتمام والتجاهل",
+  search_history: "سجل مزامنة البحث",
+  proposals: "مسودات عروض التقديم",
+  projects: "المشاريع والمهام",
+  clients: "العملاء والمحادثات",
+  agent_activity: "طلبات ونشاط الموصل",
+  saved_searches: "معايير البحث المحفوظة",
+  local_opportunities: "الفرص المدخلة يدوياً"
+};
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 // Public browser credentials for this dedicated Upwork Supabase project.
 // Deployment environment variables can override these defaults.
@@ -121,6 +132,10 @@ function App() {
   const [sourceSearchBusy, setSourceSearchBusy] = useState(false);
   const [upworkJobs, setUpworkJobs] = useState([]);
   const [upworkJobsLoading, setUpworkJobsLoading] = useState(false);
+  const [deviceSettings, setDeviceSettings] = useState({ device_retention_mode: "single" });
+  const [registeredDevices, setRegisteredDevices] = useState([]);
+  const [cleanupCategories, setCleanupCategories] = useState([]);
+  const [settingsBusy, setSettingsBusy] = useState(false);
   const [jobFilters, setJobFilters] = useState({
     published_within_hours: "", proposals_max: "", client_verified: "",
     min_client_rating: "", budget_type: "", min_budget: "",
@@ -207,6 +222,57 @@ function App() {
     const body = response.status === 204 ? null : await response.json();
     if (!response.ok) throw new Error(body?.detail?.message || body?.detail || "تعذر إكمال الطلب.");
     return body;
+  }
+
+  async function loadDataManagement() {
+    if (!session?.access_token) return;
+    setSettingsBusy(true);
+    try {
+      const [settings, devices] = await Promise.all([
+        apiRequest("/api/v1/device-settings"),
+        apiRequest("/api/v1/agent-devices")
+      ]);
+      setDeviceSettings({ device_retention_mode: settings?.device_retention_mode || "single" });
+      setRegisteredDevices(Array.isArray(devices) ? devices : []);
+      setWorkspaceMessage("تم تحميل إعدادات الأجهزة وقائمة الأجهزة المسجلة.");
+    } catch (error) { setWorkspaceMessage("تعذر تحميل إعدادات إدارة البيانات: " + error.message); }
+    finally { setSettingsBusy(false); }
+  }
+
+  async function saveDeviceRetention(mode) {
+    setSettingsBusy(true);
+    try {
+      const saved = await apiRequest("/api/v1/device-settings", { method: "PATCH", body: JSON.stringify({ device_retention_mode: mode }) });
+      setDeviceSettings({ device_retention_mode: saved?.device_retention_mode || mode });
+      setWorkspaceMessage(mode === "single" ? "تم حفظ الإعداد: سيُلغى تسجيل الأجهزة السابقة عند تسجيل جهاز جديد." : "تم حفظ الإعداد: يمكنك الاحتفاظ بعدة أجهزة.");
+    } catch (error) { setWorkspaceMessage("تعذر حفظ إعداد الأجهزة: " + error.message); }
+    finally { setSettingsBusy(false); }
+  }
+
+  async function revokeRegisteredDevice(device) {
+    if (!window.confirm("سيُلغى تسجيل هذا الجهاز ولن يستقبل مهاماً جديدة. هل تريد المتابعة؟")) return;
+    setSettingsBusy(true);
+    try {
+      await apiRequest("/api/v1/agent-devices/" + encodeURIComponent(device.id), { method: "DELETE" });
+      const devices = await apiRequest("/api/v1/agent-devices");
+      setRegisteredDevices(Array.isArray(devices) ? devices : []);
+      setWorkspaceMessage("تم إلغاء تسجيل الجهاز بنجاح.");
+    } catch (error) { setWorkspaceMessage("تعذر إلغاء تسجيل الجهاز: " + error.message); }
+    finally { setSettingsBusy(false); }
+  }
+
+  async function runDataCleanup() {
+    if (!cleanupCategories.length) { setWorkspaceMessage("حدد فئة واحدة على الأقل قبل طلب الحذف."); return; }
+    const labels = cleanupCategories.map((key) => dataCategoryLabels[key] || key).join("، ");
+    if (!window.confirm("سيتم حذف بيانات الفئات التالية نهائياً: " + labels + ". لن تُحذف بيانات تسجيل الدخول أو الملف المهني أو إعدادات الأجهزة. هل تؤكد؟")) return;
+    setSettingsBusy(true);
+    try {
+      await apiRequest("/api/v1/data-cleanup", { method: "POST", body: JSON.stringify({ categories: cleanupCategories }) });
+      setCleanupCategories([]);
+      await Promise.all([loadWorkspace(), loadUpworkJobs()]);
+      setWorkspaceMessage("اكتمل حذف الفئات المحددة. بقيت بيانات الحساب والمصادقة وإعدادات الأجهزة دون تغيير.");
+    } catch (error) { setWorkspaceMessage("لم يكتمل الحذف: " + error.message); }
+    finally { setSettingsBusy(false); }
   }
 
   async function loadUpworkJobs() {
@@ -999,6 +1065,7 @@ device loading      if (profileRow) setProfile({
           <button type="button" className={activePage === "tasks" ? "active" : ""} onClick={() => setActivePage("tasks")}>✓ <span>مركز المهام</span></button>
           <button type="button" className={activePage === "clients" ? "active" : ""} onClick={() => setActivePage("clients")}>♧ <span>العملاء والمحادثات</span></button>
           <button type="button" className={activePage === "local" ? "active" : ""} onClick={() => setActivePage("local")}>＋ <span>فرص مدخلة يدوياً</span></button>
+          <button type="button" className={activePage === "settings" ? "active" : ""} onClick={() => { setActivePage("settings"); loadDataManagement(); }}>⚙ <span>إدارة البيانات والأجهزة</span></button>
         </nav>
         <div className="sidebar-account" aria-label="حساب المستخدم">
           <div className="sidebar-account-top"><span className="pulse"></span><strong>حساب المستخدم</strong></div>
@@ -1025,7 +1092,8 @@ device loading      if (profileRow) setProfile({
             proposals: "عروض التقديم ومسوداتها",
             projects: "إدارة المشاريع والمهام",
             clients: "العملاء والمحادثات",
-            local: "الفرص المدخلة يدوياً"
+            local: "الفرص المدخلة يدوياً",
+            settings: "إدارة البيانات والأجهزة"
           })[activePage]}</h1></div>
           <div className="topbar-actions">
             <button type="button" className="gemini-icon-button" onClick={testGeminiProvider} disabled={!session?.access_token || geminiTestBusy} title={geminiTestBusy ? "جارٍ اختبار Gemini" : "اختبار Gemini"} aria-label="اختبار Gemini">✦</button>
@@ -1037,6 +1105,42 @@ device loading      if (profileRow) setProfile({
 
 
 
+
+        <section className="workspace-section data-manager" id="data-management">
+          <div className="section-heading">
+            <div><h2>إدارة البيانات والأجهزة</h2><p>تحكم في الأجهزة المسجلة وبيانات مساحة العمل دون المساس بحساب الدخول أو الوظائف الأساسية.</p></div>
+            <button type="button" className="secondary-button" onClick={loadDataManagement} disabled={settingsBusy}>{settingsBusy ? "جارٍ التحديث..." : "تحديث القائمة"}</button>
+          </div>
+          {!session?.access_token ? <div className="task-empty">سجّل الدخول لإدارة بيانات حسابك.</div> : <>
+            <div className="settings-panel">
+              <h3>سياسة الاحتفاظ بالأجهزة</h3>
+              <p>الإعداد الافتراضي جهاز واحد. عند تسجيل جهاز جديد، يُلغى تسجيل الأجهزة السابقة تلقائياً. اختر الاحتفاظ بعدة أجهزة إذا كنت تحتاج ذلك.</p>
+              <div className="settings-choice-row">
+                <label><input type="radio" name="device-retention" checked={deviceSettings.device_retention_mode === "single"} onChange={() => saveDeviceRetention("single")} disabled={settingsBusy}/> جهاز واحد فقط</label>
+                <label><input type="radio" name="device-retention" checked={deviceSettings.device_retention_mode === "multiple"} onChange={() => saveDeviceRetention("multiple")} disabled={settingsBusy}/> الاحتفاظ بعدة أجهزة</label>
+              </div>
+              <h3>الأجهزة المسجلة</h3>
+              {registeredDevices.length === 0 ? <p>لا توجد أجهزة مسجلة.</p> : <div className="registered-device-list">
+                {registeredDevices.map((device) => <div className="registered-device" key={device.id}>
+                  <div><strong>{device.device_name}</strong><small>آخر اتصال: {device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : "لم يسجل اتصال بعد"} · {device.revoked_at ? "ملغى" : "نشط"}</small></div>
+                  {!device.revoked_at && <button type="button" className="decision-button muted" onClick={() => revokeRegisteredDevice(device)} disabled={settingsBusy}>إلغاء التسجيل</button>}
+                </div>)}
+              </div>}
+            </div>
+            <div className="settings-panel">
+              <h3>حذف فئات محددة من بيانات مساحة العمل</h3>
+              <p>حدد ما تريد حذفه فقط. كل عملية حذف تتطلب تأكيداً مستقلاً، ولا تشمل حساب الدخول أو الملف المهني أو تفضيلات الأجهزة.</p>
+              <div className="cleanup-category-grid">
+                {Object.entries(dataCategoryLabels).map(([key, label]) => <label key={key}><input type="checkbox" checked={cleanupCategories.includes(key)} onChange={(event) => setCleanupCategories((current) => event.target.checked ? [...current, key] : current.filter((item) => item !== key))} disabled={settingsBusy}/> {label}</label>)}
+              </div>
+              <div className="settings-actions">
+                <button type="button" className="text-button" onClick={() => setCleanupCategories(Object.keys(dataCategoryLabels))} disabled={settingsBusy}>تحديد الكل</button>
+                <button type="button" className="text-button" onClick={() => setCleanupCategories([])} disabled={settingsBusy}>إلغاء التحديد</button>
+                <button type="button" className="danger-button" onClick={runDataCleanup} disabled={settingsBusy || !cleanupCategories.length}>{settingsBusy ? "جارٍ التنفيذ..." : "حذف الفئات المحددة"}</button>
+              </div>
+            </div>
+          </>}
+        </section>
 
         <section className="workspace-section saved-opportunities" id="saved-opportunities">
           <div className="section-heading">
