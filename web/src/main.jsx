@@ -75,6 +75,7 @@ function App() {
   const [projectDescription, setProjectDescription] = useState("");
   const [projectTasks, setProjectTasks] = useState({});
   const [taskDrafts, setTaskDrafts] = useState({});
+  const [taskStatusFilter, setTaskStatusFilter] = useState("all");
   const [proposalTitle, setProposalTitle] = useState("");
   const [proposalEnglish, setProposalEnglish] = useState("");
   const [proposalArabic, setProposalArabic] = useState("");
@@ -342,12 +343,27 @@ function App() {
     } catch (error) { setWorkspaceMessage(error.message); }
   }
 
+  async function updateTaskStatus(projectId, taskId, status) {
+    if (status === "done") {
+      setWorkspaceMessage("اعتماد الإكمال إجراء منفصل يتطلب تأكيدك الصريح.");
+      return;
+    }
+    try {
+      await apiRequest(`/api/v1/projects/${projectId}/tasks/${taskId}`, {
+        method: "PATCH", body: JSON.stringify({ status })
+      });
+      await loadWorkspace();
+      setWorkspaceMessage("تم تحديث حالة المهمة.");
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
   async function approveTask(projectId, taskId) {
     try {
       await apiRequest(`/api/v1/projects/${projectId}/tasks/${taskId}`, {
         method: "PATCH", body: JSON.stringify({ approved: true })
       });
       await loadWorkspace();
+      setWorkspaceMessage("تم اعتماد إكمال المهمة.");
     } catch (error) { setWorkspaceMessage(error.message); }
   }
 
@@ -710,7 +726,8 @@ function App() {
           <button type="button" className={activePage === "filters" ? "active" : ""} onClick={() => setActivePage("filters")}>☷ <span>معايير البحث</span></button>
           <button type="button" className={activePage === "profile" ? "active" : ""} onClick={() => setActivePage("profile")}>◎ <span>الملف المهني</span></button>
           <button type="button" className={activePage === "proposals" ? "active" : ""} onClick={() => setActivePage("proposals")}>↗ <span>عروض التقديم</span></button>
-          <button type="button" className={activePage === "projects" ? "active" : ""} onClick={() => setActivePage("projects")}>▤ <span>المشاريع والمهام</span></button>
+          <button type="button" className={activePage === "projects" ? "active" : ""} onClick={() => setActivePage("projects")}>▤ <span>المشاريع</span></button>
+          <button type="button" className={activePage === "tasks" ? "active" : ""} onClick={() => setActivePage("tasks")}>✓ <span>مركز المهام</span></button>
           <button type="button" className={activePage === "clients" ? "active" : ""} onClick={() => setActivePage("clients")}>♧ <span>العملاء والمحادثات</span></button>
           <button type="button" className={activePage === "local" ? "active" : ""} onClick={() => setActivePage("local")}>＋ <span>فرص مدخلة يدوياً</span></button>
         </nav>
@@ -949,6 +966,39 @@ function App() {
               {opportunityAnalysis[item.id] && <div className="status-card"><p>{opportunityAnalysis[item.id]}</p></div>}
             </div>
           </article>)}</div>
+        </section>
+
+        <section className="workspace-section" id="task-center">
+          <div className="section-heading"><div><h2>مركز المهام</h2><p>كل مهامك من جميع المشاريع في مكان واحد. لا تظهر هنا أي مهام تجريبية.</p></div>
+            <button type="button" className="text-button" onClick={loadWorkspace} disabled={!session}>تحديث القائمة</button>
+          </div>
+          <div className="task-toolbar">
+            <label className="field"><span>تصفية حسب الحالة</span>
+              <select value={taskStatusFilter} onChange={(event) => setTaskStatusFilter(event.target.value)}>
+                <option value="all">كل الحالات</option><option value="todo">لم تبدأ</option><option value="in_progress">قيد التنفيذ</option><option value="blocked">متوقفة</option><option value="review">بانتظار المراجعة</option><option value="done">مكتملة</option>
+              </select>
+            </label>
+            <div className="task-counts"><span>الإجمالي: {projects.reduce((total, project) => total + (projectTasks[project.id] || []).length, 0)}</span><span>قيد التنفيذ: {projects.reduce((total, project) => total + (projectTasks[project.id] || []).filter((task) => task.status === "in_progress").length, 0)}</span><span>مكتملة: {projects.reduce((total, project) => total + (projectTasks[project.id] || []).filter((task) => task.status === "done").length, 0)}</span></div>
+          </div>
+          {(() => {
+            const allTasks = projects.flatMap((project) => (projectTasks[project.id] || []).map((task) => ({ ...task, projectTitle: project.title })));
+            const visibleTasks = allTasks.filter((task) => taskStatusFilter === "all" || task.status === taskStatusFilter);
+            return visibleTasks.length ? <div className="task-list">{visibleTasks.map((task) => {
+              const project = projects.find((item) => item.id === task.project_id);
+              const statusLabels = { todo: "لم تبدأ", in_progress: "قيد التنفيذ", blocked: "متوقفة", review: "بانتظار المراجعة", done: "مكتملة" };
+              return <article className="task-card" key={task.id}>
+                <div className="task-card-main"><strong>{task.title}</strong><span className="task-project">المشروع: {task.projectTitle}</span>
+                  <small>أُنشئت: {task.created_at ? new Date(task.created_at).toLocaleDateString() : "—"}</small>
+                </div>
+                <div className="task-card-actions">
+                  <label className="field"><span>حالة المهمة</span><select value={task.status} disabled={task.status === "done"} onChange={(event) => updateTaskStatus(task.project_id, task.id, event.target.value)}>
+                    <option value="todo">لم تبدأ</option><option value="in_progress">قيد التنفيذ</option><option value="blocked">متوقفة</option><option value="review">بانتظار المراجعة</option><option value="done" disabled>مكتملة (تتطلب اعتماداً)</option>
+                  </select></label>
+                  {task.status !== "done" && <button type="button" className="secondary-button" onClick={() => approveTask(task.project_id, task.id)}>اعتماد الإكمال</button>}
+                </div>
+              </article>;
+            })}</div> : <div className="task-empty"><strong>{allTasks.length ? "لا توجد مهام بهذه الحالة." : "لا توجد مهام محفوظة بعد."}</strong><p>{allTasks.length ? "غيّر عامل التصفية لعرض مهام أخرى." : "أنشئ مشروعاً ثم أضف إليه مهامك؛ ستظهر تلقائياً هنا."}</p><button type="button" className="secondary-button" onClick={() => setActivePage("projects")}>الانتقال إلى المشاريع</button></div>;
+          })()}
         </section>
 
         <section className="workspace-section" id="projects">
