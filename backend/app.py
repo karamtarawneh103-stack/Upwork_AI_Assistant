@@ -672,7 +672,7 @@ def _verified_profile_facts(token: str, claims: dict[str, Any]) -> str:
     rows = _supabase_rest_request(
         "GET", "profiles", token,
         params={
-            "select": "display_name,experience_level,english_level,has_certifications,service_categories,skills,work_history,certifications,portfolio_items,profile_summary_en,profile_summary_ar",
+            "select": "display_name,experience_level,english_level,has_certifications,service_categories,skills,work_history,certifications,portfolio_items,profile_summary_en,profile_summary_ar,upwork_profile",
             "id": f"eq.{claims['sub']}", "limit": "1",
         },
     )
@@ -687,6 +687,7 @@ def _verified_profile_facts(token: str, claims: dict[str, Any]) -> str:
         "portfolio_items": "أعمال/نماذج المحفظة المدخلة",
         "profile_summary_en": "الملخص المهني بالإنجليزية",
         "profile_summary_ar": "الملخص المهني بالعربية",
+        "upwork_profile": "مسودة بيانات ملف Upwork (ليست بيانات منشورة ما لم تُزامَن خارجياً)",
     }
     facts = []
     for key, label in labels.items():
