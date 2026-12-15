@@ -81,11 +81,14 @@ def unwrap_mcp(value: Any) -> Any:
                 raise JobReadError(f"Upwork MCP error: {message}")
             if isinstance(value.get("error"), (str, dict)) and not value.get("jobs"):
                 raise JobReadError(f"Upwork MCP error: {value['error']}")
-            for key in ("structuredContent", "result", "data"):
+            for key in ("structuredContent", "structured_content", "result", "data"):
                 nested = value.get(key)
                 if isinstance(nested, (dict, list)):
-                    value = nested
-                    break
+                    # Codex JSONL may expose an empty structured_content object
+                    # alongside the authoritative text content; prefer text then.
+                    if nested or not isinstance(value.get("content"), list):
+                        value = nested
+                        break
                 if isinstance(nested, str):
                     try: value = json.loads(nested); break
                     except json.JSONDecodeError: pass
