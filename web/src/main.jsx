@@ -703,8 +703,8 @@ function App() {
       return;
     }
     setOpportunityBusy((current) => ({ ...current, [key]: true }));
-    setOpportunityAnalysis((current) => ({ ...current, [key]: "تم الضغط على الزر. جارٍ إرسال الوصف إلى Gemini..." }));
-    setWorkspaceMessage("بدأ تحليل الوظيفة بواسطة Gemini. ستظهر النتيجة أسفل الوظيفة عند اكتماله.");
+    setOpportunityAnalysis((current) => ({ ...current, [key]: "تم الضغط على الزر. يتحقق الخادم من الوصف الكامل المحفوظ قبل إرساله إلى Gemini..." }));
+    setWorkspaceMessage("بدأ التحقق من الوصف الأصلي المحفوظ ثم تحليله بواسطة Gemini.");
     try {
       const result = await apiRequest("/api/v1/ai/analyze-opportunity", {
         method: "POST",
