@@ -11,6 +11,14 @@ class JobSearchTests(unittest.TestCase):
         self.assertEqual(decode_mcp_response('Upwork response:\n{"jobs": [{"id": "1"}]}'),
                          {"jobs": [{"id": "1"}]})
 
+    def test_decode_nested_escaped_json_after_agent_preface(self):
+        raw = 'Agent note\\n{\\\\\"jobs\\\\\":[{\\\\\"id\\\\\":\\\\\"42\\\\\"}]}'
+        self.assertEqual(decode_mcp_response(raw), {"jobs": [{"id": "42"}]})
+
+    def test_reject_truncated_json_instead_of_saving_partial_rows(self):
+        with self.assertRaises(JobReadError):
+            decode_mcp_response('{"jobs":[{"id":"42","title":"cut off"')
+
     def test_extract_cursor_page(self):
         page = extract_job_page({"jobs": [{"id": "a"}], "next_cursor": "next", "hasMore": True})
         self.assertEqual(page["next_cursor"], "next")
