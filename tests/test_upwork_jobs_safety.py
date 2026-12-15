@@ -42,6 +42,9 @@ class UpworkJobsProtectionTests(unittest.TestCase):
         for column in ("user_status", "notes", "ai_analysis", "ai_score", "proposal_drafts", "is_archived"):
             self.assertIn(column, grant)
         self.assertNotIn("grant select, insert, update on public.upwork_jobs", self.sql)
+        revoked = self.sql.split("revoke update (", 1)[1].split(") on public.upwork_jobs", 1)[0]
+        for column in ("upwork_job_id", "title", "description_clean", "description_status", "source_payload"):
+            self.assertIn(column, revoked)
 
     def test_sync_rpc_is_privileged_but_authentication_and_payload_validation_remain(self):
         self.assertIn("security definer", self.sql)
