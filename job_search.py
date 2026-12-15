@@ -18,9 +18,11 @@ def _parse_json_candidate(candidate: str) -> Any:
     # MCP/Codex sometimes serializes an already-serialized JSON document as text.
     # Decode one escaping layer at a time; never truncate or heuristically repair it.
     for _ in range(3):
-        if r'\"' not in current:
+        # The observed production payload has a single backslash before each
+        # structural quote; other MCP versions may add more escaping layers.
+        if '\\"' not in current and r'\/' not in current:
             break
-        current = current.replace(r'\"', '"').replace(r'\/', '/')
+        current = current.replace('\\"', '"').replace(r'\/', '/')
         attempts.append(current)
     last_error = None
     for item in attempts:
