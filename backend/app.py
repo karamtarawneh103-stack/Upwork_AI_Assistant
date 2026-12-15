@@ -1082,7 +1082,7 @@ def list_upwork_jobs(
         since = datetime.now(timezone.utc) - timedelta(hours=published_within_hours)
         params["published_at"] = f"gte.{since.isoformat()}"
     if proposals_max is not None:
-        params["proposals_min"] = f"lte.{proposals_max}"
+        params["proposals_max"] = f"lte.{proposals_max}"
     if client_verified is not None:
         params["client_verified"] = f"eq.{str(client_verified).lower()}"
     if min_client_rating is not None:
