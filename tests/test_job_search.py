@@ -8,7 +8,7 @@ class JobSearchTests(unittest.TestCase):
         self.assertEqual(decode_mcp_response('{"jobs": []}'), {"jobs": []})
 
     def test_decode_single_layer_escaped_json(self):
-        raw = r'{\"jobs\":[{\"id\":\"single-escaped\"}]}'
+        raw = '{"jobs":[{"id":"single-escaped"}]}'.replace('"', chr(92) + '"')
         self.assertEqual(decode_mcp_response(raw), {"jobs": [{"id": "single-escaped"}]})
 
     def test_decode_json_after_preface(self):
