@@ -321,7 +321,11 @@ def enrich_search_results_with_details(
     errors: list[dict[str, str]] = []
     for row_index, job_id, search_row in candidates:
         if job_id in saved_full_by_id:
-            saved_description = saved_full_by_id[job_id].get("description_clean") or saved_full_by_id[job_id].get("description")
+            saved_description = (
+                saved_full_by_id[job_id].get("description_clean")
+                or saved_full_by_id[job_id].get("full_description")
+                or saved_full_by_id[job_id].get("description")
+            )
             rows[row_index] = _set_verified_full_description(dict(search_row), saved_description)
             continue
         try:
