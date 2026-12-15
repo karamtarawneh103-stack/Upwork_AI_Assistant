@@ -56,6 +56,16 @@
 .sidebar nav button.active{box-shadow:inset -3px 0 #c7f36b}
 .main-content[data-page="opportunities"]>:not(.topbar):not(.account-card):not(.intro-card):not(#opportunities):not(.filters-card):not(.saved-searches):not(.status-card):not(#upwork-cloud-source):not(.global-status):not(footer){display:none!important}
 .main-content[data-page="profile"]>:not(.topbar):not(.account-card):not(#profile):not(.global-status):not(footer){display:none!important}
+.main-content[data-page="account"]>:not(.topbar):not(.account-card):not(#account-settings):not(.global-status):not(footer){display:none!important}
+.account-settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.account-settings-card{display:grid;gap:14px;align-content:start;background:#fff;border:1px solid #e7ebf1;border-radius:14px;padding:20px;box-shadow:0 8px 30px #24324a08}
+.account-settings-card h3{font-size:15px;margin:0;color:#25334a}
+.account-settings-card>p{font-size:11px;line-height:1.7;color:#7b8798;margin:-6px 0 2px}
+.account-settings-card .field input[readonly]{background:#f5f7fa;color:#748094}
+.account-settings-card .primary-button{justify-self:start}
+.account-feedback{margin-top:16px;line-height:1.8}
+.account-security-note{font-size:11px;color:#7b8798;line-height:1.8;margin-top:14px}
+@media(max-width:700px){.account-settings-grid{grid-template-columns:1fr}}
 .main-content[data-page="proposals"]>:not(.topbar):not(.account-card):not(#proposals):not(.global-status):not(footer){display:none!important}
 .main-content[data-page="projects"]>:not(.topbar):not(.account-card):not(#projects):not(.global-status):not(footer){display:none!important}
 .main-content[data-page="clients"]>:not(.topbar):not(.account-card):not(#clients):not(.global-status):not(footer){display:none!important}
