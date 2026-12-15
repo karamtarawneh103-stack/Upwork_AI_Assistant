@@ -243,3 +243,10 @@ body{font-size:15px;line-height:1.75;color:#17263b}
 .agent-job-description-missing{font-size:13px;color:#8a6841;background:#fff9ed;padding:12px;border-radius:9px}
 .agent-job-expanded .agent-job-meta{margin-top:0}
 @media(max-width:700px){.agent-job-summary{align-items:flex-start;padding:16px;gap:10px}.agent-job-expand-hint{font-size:11px}.agent-job-summary-main>strong{font-size:15px}.agent-job-expanded{padding:14px}.agent-job-description p{font-size:13px}}
+
+
+/* Distinct, consistent color for original job-description details. */
+.agent-job-description p{
+  color:#2457a6;
+  font-weight:500;
+}
