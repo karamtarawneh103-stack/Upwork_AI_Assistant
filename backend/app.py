@@ -175,9 +175,10 @@ def _supabase_service_role_request(
                 "message": "Server configuration is incomplete: set SUPABASE_SERVICE_ROLE_KEY in the Render API service environment.",
             },
         )
+    # Supabase sb_secret_* keys are opaque API keys, not JWTs.
+    # Send them only via apikey; Supabase maps the secret key to service_role.
     headers = {
         "apikey": service_role_key,
-        "Authorization": f"Bearer {service_role_key}",
         "Content-Type": "application/json",
     }
     if prefer:
