@@ -139,8 +139,10 @@ class CodexMCPAdapter:
         proc = None
         try:
             proc = subprocess.Popen(
-                [self.executable, "exec", "--json", "--ephemeral", "--sandbox", "read-only",
-                 "--skip-git-repo-check", "-C", self.cwd, prompt],
+                [self.executable, "exec", "--json", "--ephemeral",
+                 "--config", "approvals_reviewer=auto_review",
+                 "--sandbox", "read-only", "--skip-git-repo-check",
+                 "-C", self.cwd, prompt],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 encoding="utf-8", errors="replace", cwd=self.cwd)
             stdout, stderr, cancelled, timed_out = _communicate_cancellable(
