@@ -427,7 +427,11 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         from fastapi import HTTPException
         with patch("backend.app.verify_access_token", return_value=claims):
-            with patch("backend.app._verified_profile_facts", return_value="لا يوجد ملف مهني محفوظ لهذا المستخدم حتى الآن."):
+            with patch("backend.app._verified_upwork_job", return_value={
+                "upwork_job_id": "job-1", "title": "Research",
+                "description_clean": "Analyze public data", "description_status": "full"
+            }):
+              with patch("backend.app._verified_profile_facts", return_value="لا يوجد ملف مهني محفوظ لهذا المستخدم حتى الآن."):
                 with patch("backend.app.generate_text", side_effect=HTTPException(
                     status_code=503,
                     detail={"code": "ai_provider_not_configured", "message": "not configured"},
@@ -435,7 +439,7 @@ class ApiFoundationTests(unittest.TestCase):
                     response = self.client.post(
                         "/api/v1/ai/analyze-opportunity",
                         headers={"Authorization": "Bearer user-token"},
-                        json={"title": "Research", "description": "Analyze public data"},
+                        json={"upwork_job_id": "job-1"},
                     )
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"]["code"], "ai_provider_not_configured")
@@ -445,12 +449,16 @@ class ApiFoundationTests(unittest.TestCase):
         profile_facts = "المهارات: Python\nالخبرة العملية المدخلة: 4 years"
         generated = '{"draft_en":"English proposal","draft_ar":"مسودة عربية"}'
         with patch("backend.app.verify_access_token", return_value=claims):
-            with patch("backend.app._verified_profile_facts", return_value=profile_facts):
+            with patch("backend.app._verified_upwork_job", return_value={
+                "upwork_job_id": "job-1", "title": "Python task",
+                "description_clean": "Build a script from saved source", "description_status": "full"
+            }):
+              with patch("backend.app._verified_profile_facts", return_value=profile_facts):
                 with patch("backend.app.generate_text", return_value=generated) as generate:
                     response = self.client.post(
                         "/api/v1/ai/draft-proposal",
                         headers={"Authorization": "Bearer user-token"},
-                        json={"title": "Python task", "description": "Build a script"},
+                        json={"upwork_job_id": "job-1"},
                     )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["submitted"], "false")
@@ -461,11 +469,15 @@ class ApiFoundationTests(unittest.TestCase):
     def test_ai_proposal_requires_saved_professional_profile(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
         with patch("backend.app.verify_access_token", return_value=claims):
-            with patch("backend.app._verified_profile_facts", return_value="ملف المستخدم موجود لكنه لا يحتوي حقائق مهنية مدخلة."):
+            with patch("backend.app._verified_upwork_job", return_value={
+                "upwork_job_id": "job-1", "title": "Python task",
+                "description_clean": "Saved full description", "description_status": "full"
+            }):
+              with patch("backend.app._verified_profile_facts", return_value="ملف المستخدم موجود لكنه لا يحتوي حقائق مهنية مدخلة."):
                 response = self.client.post(
                     "/api/v1/ai/draft-proposal",
                     headers={"Authorization": "Bearer user-token"},
-                    json={"title": "Python task", "description": "Build a script"},
+                    json={"upwork_job_id": "job-1"},
                 )
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["detail"]["code"], "professional_profile_incomplete")
@@ -474,14 +486,19 @@ class ApiFoundationTests(unittest.TestCase):
         claims = {"sub": "verified-user", "role": "authenticated"}
         profile_facts = "المهارات: تحليل البيانات وPython"
         with patch("backend.app.verify_access_token", return_value=claims):
-            with patch("backend.app._verified_profile_facts", return_value=profile_facts):
+            with patch("backend.app._verified_upwork_job", return_value={
+                "upwork_job_id": "job-1", "title": "Data analyst",
+                "description_clean": "Saved authoritative job description", "description_status": "full"
+            }):
+              with patch("backend.app._verified_profile_facts", return_value=profile_facts):
                 with patch("backend.app.generate_text", return_value="تحليل الوظيفة") as generate:
                     response = self.client.post(
                         "/api/v1/ai/analyze-opportunity",
                         headers={"Authorization": "Bearer user-token"},
                         json={
-                            "title": "Data analyst",
-                            "description": "Analyze datasets",
+                            "upwork_job_id": "job-1",
+                            "title": "Attacker supplied title",
+                            "description": "Attacker supplied incomplete snippet",
                             "user_supplied_profile_facts": "untrusted browser facts",
                         },
                     )
@@ -489,11 +506,47 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(response.json()["analysis_ar"], "تحليل الوظيفة")
         self.assertIn(profile_facts, generate.call_args.kwargs["user_input"])
         self.assertNotIn("untrusted browser facts", generate.call_args.kwargs["user_input"])
+        self.assertIn("Saved authoritative job description", generate.call_args.kwargs["user_input"])
+        self.assertNotIn("Attacker supplied incomplete snippet", generate.call_args.kwargs["user_input"])
+        self.assertNotIn("Attacker supplied title", generate.call_args.kwargs["user_input"])
+
+    def test_ai_endpoints_never_send_incomplete_or_missing_descriptions_to_gemini(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        for path in ("/api/v1/ai/analyze-opportunity", "/api/v1/ai/draft-proposal"):
+            for saved_row in (
+                {"upwork_job_id": "job-1", "title": "Partial", "description_clean": "preview", "description_status": "incomplete"},
+                {"upwork_job_id": "job-1", "title": "Missing", "description_clean": "", "description_status": "full"},
+            ):
+                with self.subTest(path=path, saved_row=saved_row), \
+                     patch("backend.app.verify_access_token", return_value=claims), \
+                     patch("backend.app._supabase_rest_request", return_value=[saved_row]) as database, \
+                     patch("backend.app.generate_text") as generate:
+                    response = self.client.post(
+                        path,
+                        headers={"Authorization": "Bearer user-token"},
+                        json={"upwork_job_id": "job-1", "title": "untrusted", "description": "untrusted snippet"},
+                    )
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()["detail"]["code"], "full_job_description_required")
+                generate.assert_not_called()
+                self.assertEqual(database.call_args.kwargs["params"]["user_id"], "eq.verified-user")
+
+    def test_ai_job_lookup_is_scoped_to_authenticated_user_and_uses_saved_full_text(self):
+        from backend.app import _verified_upwork_job
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        saved = [{"upwork_job_id": "job-1", "title": "Database title",
+                  "description_clean": "Database full description", "description_status": "full"}]
+        with patch("backend.app._supabase_rest_request", return_value=saved) as database:
+            job = _verified_upwork_job("user-token", claims, "job-1")
+        self.assertEqual(job["description_clean"], "Database full description")
+        self.assertEqual(database.call_args.args[:3], ("GET", "upwork_jobs", "user-token"))
+        self.assertEqual(database.call_args.kwargs["params"]["user_id"], "eq.verified-user")
+        self.assertEqual(database.call_args.kwargs["params"]["upwork_job_id"], "eq.job-1")
 
     def test_ai_analysis_requires_authentication(self):
         response = self.client.post(
             "/api/v1/ai/analyze-opportunity",
-            json={"title": "Research", "description": "Description"},
+            json={"upwork_job_id": "job-1"},
         )
         self.assertEqual(response.status_code, 401)
 
