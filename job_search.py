@@ -182,10 +182,10 @@ def _clean_description(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     value = unescape(value)
-    value = re.sub(r"<untrusted_participant_content\\b[^>]*>", "", value, flags=re.I)
-    value = re.sub(r"</untrusted_participant_content\\s*>", "", value, flags=re.I)
+    value = re.sub(r"<untrusted_participant_content\b[^>]*>", "", value, flags=re.I)
+    value = re.sub(r"</untrusted_participant_content\s*>", "", value, flags=re.I)
     value = re.sub(r"<[^>]+>", " ", value)
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def _iso_timestamp(value: Any) -> str | None:
@@ -211,7 +211,7 @@ def _number(value: Any) -> float | None:
         return None
     if isinstance(value, (int, float)):
         return float(value)
-    match = re.search(r"-?\\d+(?:[,.]\\d+)?", str(value).replace(",", ""))
+    match = re.search(r"-?\d+(?:[,.]\d+)?", str(value).replace(",", ""))
     if not match:
         return None
     try:
@@ -223,7 +223,7 @@ def _number(value: Any) -> float | None:
 def _proposal_range(job: dict[str, Any]) -> tuple[int | None, int | None, str | None]:
     exact_raw = _first_value(job, ("proposal_count", "proposals_count", "proposalsCount", "proposals"))
     exact = _number(exact_raw) if isinstance(exact_raw, (int, float)) or (
-        isinstance(exact_raw, str) and re.fullmatch(r"\\s*\\d+\\s*", exact_raw)) else None
+        isinstance(exact_raw, str) and re.fullmatch(r"\s*\d+\s*", exact_raw)) else None
     tier = _first_value(job, ("proposals_tier", "proposals_label", "proposal_range"))
     if exact is not None:
         count = max(0, int(exact))
@@ -233,12 +233,12 @@ def _proposal_range(job: dict[str, Any]) -> tuple[int | None, int | None, str | 
     label = tier.strip()
     normalized = label.casefold()
     ranges = (
-        (r"(?:fewer than|less than)\\s*5|أقل من\\s*5", 0, 4),
-        (r"5\\s*(?:to|-)\\s*10", 5, 10),
-        (r"10\\s*(?:to|-)\\s*15", 10, 15),
-        (r"15\\s*(?:to|-)\\s*20", 15, 20),
-        (r"20\\s*(?:to|-)\\s*50", 20, 50),
-        (r"50\\s*\\+|50 plus|50 or more", 50, None),
+        (r"(?:fewer than|less than)\s*5|أقل من\s*5", 0, 4),
+        (r"5\s*(?:to|-)\s*10", 5, 10),
+        (r"10\s*(?:to|-)\s*15", 10, 15),
+        (r"15\s*(?:to|-)\s*20", 15, 20),
+        (r"20\s*(?:to|-)\s*50", 20, 50),
+        (r"50\s*\+|50 plus|50 or more", 50, None),
     )
     for pattern, low, high in ranges:
         if re.search(pattern, normalized, re.I):
