@@ -1302,12 +1302,12 @@ function App() {
             <button className="primary-button" type="submit" disabled={!session || !selectedAgentDeviceId || agentJobBusy}>
               {agentJobBusy ? "جارٍ الإرسال..." : "مزامنة / جلب وظائف جديدة"}
             </button>
+            <span className="last-upwork-sync">آخر تحديث من Upwork: {latestUpworkSync ? formatRelativeArabicDate(latestUpworkSync) : "لم تتم المزامنة بعد"}</span>
             <button className="text-button" type="button" onClick={refreshAgentJobs} disabled={!session}>تحديث النتائج</button>
           </form>
           <div className="upwork-db-filter-panel">
             <div className="upwork-db-filter-heading">
               <strong>الوظائف المحفوظة — قراءة مباشرة من قاعدة البيانات</strong>
-              <span>آخر تحديث من Upwork: {latestUpworkSync ? formatRelativeArabicDate(latestUpworkSync) : "لم تتم المزامنة بعد"}</span>
             </div>
             <div className="job-db-filter-grid">
               <label className="field"><span>وقت النشر</span><select value={jobFilters.published_within_hours} onChange={(e) => setJobFilters((v) => ({ ...v, published_within_hours: e.target.value, preset: "" }))}><option value="">الكل</option><option value="2">آخر ساعتين</option><option value="24">آخر 24 ساعة</option><option value="72">آخر 3 أيام</option></select></label>
