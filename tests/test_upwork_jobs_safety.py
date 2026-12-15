@@ -49,9 +49,14 @@ class UpworkJobsProtectionTests(unittest.TestCase):
     def test_sync_rpc_is_privileged_but_authentication_and_payload_validation_remain(self):
         self.assertIn("security definer", self.sql)
         self.assertIn("set search_path = public", self.sql)
-        self.assertIn("if auth.uid() is null", self.sql)
-        self.assertIn("revoke all privileges on function public.safe_upsert_upwork_jobs(jsonb) from public, anon", self.sql)
-        self.assertIn("grant execute on function public.safe_upsert_upwork_jobs(jsonb) to authenticated", self.sql)
+        self.assertIn("if coalesce(auth.role(), '') <> 'service_role'", self.sql)
+        self.assertIn("if p_user_id is null", self.sql)
+        self.assertIn("drop function if exists public.safe_upsert_upwork_jobs(jsonb)", self.sql)
+        self.assertIn("create function public.safe_upsert_upwork_jobs(p_user_id uuid, p_jobs jsonb)", self.sql)
+        self.assertIn("revoke all privileges on function public.safe_upsert_upwork_jobs(uuid, jsonb) from public, anon, authenticated", self.sql)
+        self.assertIn("grant execute on function public.safe_upsert_upwork_jobs(uuid, jsonb) to service_role", self.sql)
+        self.assertIn("p_user_id, upwork_job_id", self.sql)
+        self.assertNotIn("grant execute on function public.safe_upsert_upwork_jobs(jsonb) to authenticated", self.sql)
         self.assertIn("a full description must contain non-empty description_clean", self.sql)
 
 
