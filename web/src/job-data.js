@@ -12,7 +12,7 @@ export function getJobDescription(item) {
   // Only source fields known to contain the actual job body are accepted.
   // Search snippets/previews are intentionally excluded.
   const candidates = [
-    item?.full_description, item?.description, item?.description_text,
+    item?.description_clean, item?.full_description, item?.description, item?.description_text,
     item?.content?.description, item?.job_description,
     item?.original_payload?.full_description, item?.original_payload?.description,
     item?.original_payload?.description_text, item?.original_payload?.job_description,
