@@ -248,7 +248,20 @@ def _merge_job_detail(search_row: dict[str, Any], detail_row: dict[str, Any]) ->
 def _has_full_description(record: dict[str, Any]) -> bool:
     description = record.get("description_clean") or record.get("full_description") or record.get("description")
     status = str(record.get("description_status") or "").casefold()
-    return isinstance(description, str) and bool(description.strip()) and status not in {"incomplete", "partial", "truncated"}
+    return isinstance(description, str) and bool(description.strip()) and status == "full"
+
+
+def _set_verified_full_description(record: dict[str, Any], description: str) -> dict[str, Any]:
+    """Replace stale preview/truncation metadata only after a verified full body is available."""
+    for flag in ("description_truncated", "is_description_truncated", "is_truncated", "truncated"):
+        record.pop(flag, None)
+    record.update({
+        "description": description,
+        "description_clean": description,
+        "full_description": description,
+        "description_status": "full",
+    })
+    return record
 
 
 def enrich_search_results_with_details(
@@ -309,12 +322,7 @@ def enrich_search_results_with_details(
     for row_index, job_id, search_row in candidates:
         if job_id in saved_full_by_id:
             saved_description = saved_full_by_id[job_id].get("description_clean") or saved_full_by_id[job_id].get("description")
-            rows[row_index] = {
-                **search_row,
-                "description": saved_description,
-                "description_clean": saved_description,
-                "description_status": "full",
-            }
+            rows[row_index] = _set_verified_full_description(dict(search_row), saved_description)
             continue
         try:
             detail_args = {
@@ -332,9 +340,9 @@ def enrich_search_results_with_details(
             if normalized_detail.get("description_status") != "full" or not normalized_detail.get("description_clean"):
                 raise AgentError("Upwork returned no complete original description for this job.")
             merged = _merge_job_detail(search_row, detail_row)
-            merged["description"] = normalized_detail["description_clean"]
-            merged["description_status"] = "full"
-            rows[row_index] = merged
+            rows[row_index] = _set_verified_full_description(
+                merged, normalized_detail["description_clean"]
+            )
         except Exception as exc:
             failure_reason = str(exc)[:700]
             search_row["description_fetch_error"] = failure_reason
