@@ -415,3 +415,21 @@ body{font-size:15px;line-height:1.75;color:#17263b}
 .saved-search-run{min-height:34px;padding:6px 10px;border:1px solid #cfe2dd;border-radius:8px;background:#eff7f5;color:#246e65;font:inherit;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
 .saved-search-run:hover:not(:disabled){background:#e2f1ed}
 .saved-search-run:disabled{opacity:.45;cursor:not-allowed}
+
+
+/* DB-first Upwork job filters and protected user notes */
+.upwork-db-filter-panel{background:#fff;border:1px solid #e3e9f0;border-radius:14px;padding:18px 20px;margin:14px 0 18px;box-shadow:0 8px 24px #24324a08}
+.upwork-db-filter-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:15px;color:#24334a;font-size:13px}
+.upwork-db-filter-heading span{color:#728097;font-size:11px;white-space:nowrap}
+.job-db-filter-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.job-db-check{display:flex;align-items:center;gap:8px;font-size:11px;color:#526178;min-height:42px}
+.job-db-check input{accent-color:#72964a;width:16px;height:16px}
+.saved-presets{display:flex;align-items:center;gap:9px;flex-wrap:wrap;border-top:1px solid #edf0f4;margin-top:15px;padding-top:14px}
+.saved-presets .secondary-button{min-height:38px}
+.job-notes-field{display:grid;gap:6px;margin-top:14px;max-width:760px}
+.job-notes-field span{font-size:11px;font-weight:700;color:#58677c}
+.job-notes-field textarea{width:100%;border:1px solid #dfe5ec;border-radius:9px;padding:10px 12px;font:inherit;font-size:12px;line-height:1.7;resize:vertical;color:#27364c;background:#fbfcfd}
+.agent-job-description-missing{display:grid;gap:10px}
+.agent-job-description-missing p{margin:0}
+@media(max-width:900px){.job-db-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.job-db-filter-grid{grid-template-columns:1fr}.upwork-db-filter-heading{align-items:flex-start;flex-direction:column}.saved-presets{align-items:stretch}.saved-presets button{width:100%}}
