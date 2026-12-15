@@ -1049,7 +1049,8 @@ function App() {
     return { job: { id: row.upwork_job_id }, item, result: null };
   });
   const latestUpworkSync = upworkJobs.reduce((latest, row) =>
-    !latest || (row.last_synced_at && row.last_synced_at > latest) ? row.last_synced_at : latest, null);
+    !latest || (row.last_synced_at && row.last_synced_at > latest) ? row.last_synced_at : latest,
+    agentJobs.find((job) => job.status === "completed")?.finished_at || null);
 
   const latestAgentResult = agentJobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
   const latestAgentData = latestAgentResult ? parseAgentSearchResult(latestAgentResult) : null;
@@ -1275,7 +1276,7 @@ function App() {
             </div>
             <div className="job-db-filter-grid">
               <label className="field"><span>وقت النشر</span><select value={jobFilters.published_within_hours} onChange={(e) => setJobFilters((v) => ({ ...v, published_within_hours: e.target.value, preset: "" }))}><option value="">الكل</option><option value="2">آخر ساعتين</option><option value="24">آخر 24 ساعة</option><option value="72">آخر 3 أيام</option></select></label>
-              <label className="field"><span>عدد العروض</span><select value={jobFilters.proposals_max} onChange={(e) => setJobFilters((v) => ({ ...v, proposals_max: e.target.value, preset: "" }))}><option value="">الكل</option><option value="4">أقل من 5</option><option value="9">أقل من 10</option><option value="19">أقل من 20</option></select></label>
+              <label className="field"><span>عدد العروض</span><select value={jobFilters.proposals_max} onChange={(e) => setJobFilters((v) => ({ ...v, proposals_max: e.target.value, preset: "" }))}><option value="">الكل</option><option value="4">أقل من 5</option><option value="9">أقل من 10</option><option value="14">أقل من 15</option><option value="19">أقل من 20</option></select></label>
               <label className="field"><span>توثيق العميل</span><select value={jobFilters.client_verified} onChange={(e) => setJobFilters((v) => ({ ...v, client_verified: e.target.value, preset: "" }))}><option value="">الكل</option><option value="true">موثّق فقط</option><option value="false">غير موثّق</option></select></label>
               <label className="field"><span>تقييم العميل</span><select value={jobFilters.min_client_rating} onChange={(e) => setJobFilters((v) => ({ ...v, min_client_rating: e.target.value, preset: "" }))}><option value="">أي تقييم</option><option value="4.5">4.5 فأعلى</option></select></label>
               <label className="field"><span>نوع الميزانية</span><select value={jobFilters.budget_type} onChange={(e) => setJobFilters((v) => ({ ...v, budget_type: e.target.value, preset: "" }))}><option value="">الكل</option><option value="hourly">بالساعة</option><option value="fixed">ثابت</option></select></label>
