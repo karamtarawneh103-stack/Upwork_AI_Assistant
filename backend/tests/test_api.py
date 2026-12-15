@@ -587,6 +587,23 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(payload["arguments"]["action"], "get")
         self.assertEqual(payload["arguments"]["params"]["id"], "123456")
 
+    def test_explicit_job_details_request_skips_when_full_description_is_saved(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        device_response = Mock(status_code=200, content=b'[{"id":"device-1"}]')
+        device_response.json.return_value = [{"id": "device-1"}]
+        saved_response = Mock(status_code=200, content=b'[{"description_clean":"Full text","description_status":"full"}]')
+        saved_response.json.return_value = [{"description_clean": "Full text", "description_status": "full"}]
+        with patch("backend.app.verify_access_token", return_value=claims):
+            with patch("backend.app.httpx.request", side_effect=[device_response, saved_response]) as request:
+                response = self.client.post(
+                    "/api/v1/agent-jobs/details",
+                    headers={"Authorization": "Bearer user-token"},
+                    json={"device_id": "device-1", "job_id": "123456"},
+                )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["code"], "job_description_already_saved")
+        self.assertEqual(request.call_count, 2)
+
     def test_upwork_jobs_are_read_from_user_scoped_database_filters(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
         rows = [{"upwork_job_id": "job-1", "user_status": "new"}]
