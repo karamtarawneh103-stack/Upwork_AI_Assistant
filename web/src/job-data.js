@@ -17,6 +17,8 @@ export function getJobDescription(item) {
     item?.original_payload?.full_description, item?.original_payload?.description,
     item?.original_payload?.description_text, item?.original_payload?.job_description,
     item?.original_payload?.content?.description,
+    item?.original_payload?.details?.full_description, item?.original_payload?.details?.description,
+    item?.original_payload?.details?.content?.description,
     item?.original_payload?.data?.marketplaceJobPosting?.content?.description,
     item?.details?.full_description, item?.details?.description,
     item?.details?.content?.description,
