@@ -400,8 +400,8 @@ def poll_search_jobs(
                 continue
 
             try:
-                parsed = json.loads(result.text)
-            except json.JSONDecodeError:
+                parsed = decode_mcp_response(result.text)
+            except JobReadError:
                 parsed = {"raw_text": result.text[:20000]}
             if isinstance(parsed, list):
                 result_payload = {"results": parsed}
