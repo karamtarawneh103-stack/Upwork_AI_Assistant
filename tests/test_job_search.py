@@ -11,6 +11,12 @@ class JobSearchTests(unittest.TestCase):
         raw = '{"jobs":[{"id":"single-escaped"}]}'.replace('"', chr(92) + '"')
         self.assertEqual(decode_mcp_response(raw), {"jobs": [{"id": "single-escaped"}]})
 
+    def test_decode_escaped_description_preserves_quotes_and_newlines(self):
+        import json
+        payload = {"jobs": [{"id": "quoted", "description": 'He said "hello"\\nSecond line'}]}
+        raw = json.dumps(json.dumps(payload))[1:-1]
+        self.assertEqual(decode_mcp_response(raw), payload)
+
     def test_decode_json_after_preface(self):
         self.assertEqual(decode_mcp_response('Upwork response:\n{"jobs": [{"id": "1"}]}'),
                          {"jobs": [{"id": "1"}]})
