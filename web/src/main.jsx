@@ -104,6 +104,7 @@ function App() {
   const [taskStatusFilter, setTaskStatusFilter] = useState("all");
   const [proposalTitle, setProposalTitle] = useState("");
   const [proposalEditingId, setProposalEditingId] = useState(null);
+  const [proposalUpworkJobId, setProposalUpworkJobId] = useState(null);
   const [proposalEditorOpen, setProposalEditorOpen] = useState(false);
   const [proposalListSearch, setProposalListSearch] = useState("");
   const [proposalStatusFilter, setProposalStatusFilter] = useState("all");
@@ -698,7 +699,19 @@ function App() {
       const answer = result.analysis_ar || result.analysis || "";
       if (!answer.trim()) throw new Error("استجاب الخادم دون إرجاع نص التحليل.");
       setOpportunityAnalysis((current) => ({ ...current, [key]: answer }));
-      setWorkspaceMessage("اكتمل تحليل Gemini بنجاح. النتيجة معروضة أسفل الوظيفة.");
+      if (item?.upwork_job_id) {
+        try {
+          await apiRequest("/api/v1/upwork-jobs/" + encodeURIComponent(item.upwork_job_id), {
+            method: "PATCH",
+            body: JSON.stringify({ ai_analysis: { analysis_ar: answer, saved_at: new Date().toISOString() } })
+          });
+          await loadUpworkJobs();
+        } catch (saveError) {
+          setWorkspaceMessage("اكتمل تحليل Gemini، لكن تعذر حفظه في سجل الوظيفة: " + saveError.message);
+          return;
+        }
+      }
+      setWorkspaceMessage("اكتمل تحليل Gemini وحُفظ في سجل الوظيفة المحلي. النتيجة معروضة أسفل الوظيفة.");
     } catch (error) {
       setOpportunityAnalysis((current) => ({ ...current, [key]: "فشل تحليل Gemini: " + error.message }));
       setWorkspaceMessage("لم يكتمل تحليل الوظيفة: " + error.message);
@@ -773,6 +786,7 @@ function App() {
       return;
     }
     setProposalTitle(item.title || "Upwork opportunity");
+    setProposalUpworkJobId(item?.upwork_job_id || null);
     setProposalEditorOpen(true);
     setProposalDescription(description);
     setProposalEnglish("");
@@ -784,30 +798,50 @@ function App() {
   async function createProposal(event) {
     event.preventDefault();
     try {
+      let savedProposal;
       if (proposalEditingId) {
-        await apiRequest(`/api/v1/proposals/${proposalEditingId}`, {
+        savedProposal = await apiRequest("/api/v1/proposals/" + proposalEditingId, {
           method: "PATCH",
-          body: JSON.stringify({ title: proposalTitle, cover_letter_en: proposalEnglish, cover_letter_ar: proposalArabic, ...(proposalEditingId ? { status: "draft" } : {}) })
+          body: JSON.stringify({ title: proposalTitle, cover_letter_en: proposalEnglish, cover_letter_ar: proposalArabic, status: "draft" })
         });
       } else {
-        await apiRequest("/api/v1/proposals", {
+        savedProposal = await apiRequest("/api/v1/proposals", {
           method: "POST",
           body: JSON.stringify({ title: proposalTitle, cover_letter_en: proposalEnglish, cover_letter_ar: proposalArabic })
         });
+      }
+      let jobDraftWarning = "";
+      if (proposalUpworkJobId) {
+        const job = upworkJobs.find((row) => row.upwork_job_id === proposalUpworkJobId);
+        const drafts = Array.isArray(job?.proposal_drafts) ? job.proposal_drafts : [];
+        const proposalId = Array.isArray(savedProposal) ? savedProposal[0]?.id : savedProposal?.id;
+        const draft = { proposal_id: proposalId || proposalEditingId || null, title: proposalTitle,
+          cover_letter_en: proposalEnglish, cover_letter_ar: proposalArabic,
+          status: "draft", updated_at: new Date().toISOString() };
+        const nextDrafts = drafts.filter((entry) => entry.proposal_id !== draft.proposal_id);
+        try {
+          await apiRequest("/api/v1/upwork-jobs/" + encodeURIComponent(proposalUpworkJobId), {
+            method: "PATCH", body: JSON.stringify({ proposal_drafts: [...nextDrafts, draft] })
+          });
+        } catch (saveError) { jobDraftWarning = " تعذر تحديث نسخة المسودة داخل سجل الوظيفة: " + saveError.message; }
       }
       setProposalTitle("");
       setProposalEnglish("");
       setProposalArabic("");
       setProposalEditingId(null);
+      setProposalUpworkJobId(null);
       setProposalEditorOpen(false);
       await loadWorkspace();
-      setWorkspaceMessage(proposalEditingId ? "تم تحديث مسودة العرض. لم يتم إرسالها إلى Upwork." : "حُفظت مسودة العرض. لم يتم إرسالها إلى Upwork.");
+      await loadUpworkJobs();
+      setWorkspaceMessage((proposalEditingId ? "تم تحديث مسودة العرض." : "حُفظت مسودة العرض.") +
+        " لم يتم إرسالها إلى Upwork." + jobDraftWarning);
     } catch (error) { setWorkspaceMessage(error.message); }
   }
 
   function editProposal(proposal) {
     setProposalEditorOpen(true);
     setProposalEditingId(proposal.id);
+    setProposalUpworkJobId(null);
     setProposalTitle(proposal.title || "");
     setProposalDescription("");
     setProposalEnglish(proposal.cover_letter_en || "");
@@ -997,6 +1031,7 @@ function App() {
 
   function startNewProposal() {
     setProposalEditingId(null);
+    setProposalUpworkJobId(null);
     setProposalTitle("");
     setProposalDescription("");
     setProposalEnglish("");
