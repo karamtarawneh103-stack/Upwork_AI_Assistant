@@ -1182,8 +1182,9 @@ function App() {
             <button type="button" className="secondary-button" onClick={saveSearch}>حفظ المعايير الحالية</button>
           </div>
           {savedSearches.length === 0 ? <p className="empty-saved">لا توجد عمليات بحث محفوظة.</p> :
-            <div className="saved-list">{savedSearches.map((item) => <div className="saved-item" key={item.id}>
+            <div className="saved-list">{savedSearches.map((item) => <div className="saved-item saved-search-row" key={item.id}>
               <button type="button" className="saved-load" onClick={() => loadSearch(item)}>{item.name}</button>
+              <button type="button" className="saved-search-run" onClick={() => executeSavedSearch(item)} disabled={!session || !selectedAgentDeviceId || agentJobBusy}>{agentJobBusy ? "جارٍ التنفيذ..." : "▶ تنفيذ البحث"}</button>
               <button type="button" className="saved-delete" aria-label={`حذف ${item.name}`} onClick={() => deleteSearch(item.id)}>حذف</button>
             </div>)}</div>}
         </section>
