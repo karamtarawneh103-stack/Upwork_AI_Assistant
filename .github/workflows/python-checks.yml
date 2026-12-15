@@ -11,6 +11,7 @@ on:
 jobs:
   python-checks:
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
         python-version: ["3.11", "3.12"]
