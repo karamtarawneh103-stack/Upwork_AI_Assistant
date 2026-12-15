@@ -132,6 +132,17 @@ class MCPAdapterResultTests(unittest.TestCase):
         raw = "\n".join(json.dumps(event) for event in events)
         self.assertEqual(json.loads(CodexMCPAdapter._last_mcp_tool_result(raw, "find_jobs")), result)
 
+    def test_extracted_mcp_result_decodes_to_original_job_rows(self):
+        payload = {"jobs": [{"id": "real-1", "description_snippet": "preview"}]}
+        result = {"content": [{"type": "text", "text": json.dumps(payload)}]}
+        event = {"type": "item.completed", "item": {
+            "type": "mcp_tool_call", "tool": "upwork.upwork__find_jobs",
+            "status": "completed", "result": result,
+        }}
+        raw = json.dumps(event)
+        extracted = CodexMCPAdapter._last_mcp_tool_result(raw, "find_jobs")
+        self.assertEqual(decode_mcp_response(extracted), payload)
+
     def test_does_not_accept_an_assistant_summary_as_tool_result(self):
         event = {"type": "item.completed", "item": {
             "type": "agent_message", "text": "The search found 10 jobs.",
