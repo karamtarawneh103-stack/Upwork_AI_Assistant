@@ -52,6 +52,7 @@ class UpworkJobsProtectionTests(unittest.TestCase):
         self.assertIn("if coalesce(auth.role(), '') <> 'service_role'", self.sql)
         self.assertIn("if p_user_id is null", self.sql)
         self.assertIn("drop function if exists public.safe_upsert_upwork_jobs(jsonb)", self.sql)
+        self.assertIn("drop function if exists public.safe_upsert_upwork_jobs(uuid, jsonb)", self.sql)
         self.assertIn("create function public.safe_upsert_upwork_jobs(p_user_id uuid, p_jobs jsonb)", self.sql)
         self.assertIn("revoke all privileges on function public.safe_upsert_upwork_jobs(uuid, jsonb) from public, anon, authenticated", self.sql)
         self.assertIn("grant execute on function public.safe_upsert_upwork_jobs(uuid, jsonb) to service_role", self.sql)
