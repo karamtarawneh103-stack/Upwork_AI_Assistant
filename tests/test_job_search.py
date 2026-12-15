@@ -208,6 +208,29 @@ class FullDescriptionEnrichmentTests(unittest.TestCase):
         self.assertEqual(row["description_status"], "full")
         self.assertEqual(normalize_upwork_job(row)["description_status"], "full")
 
+    def test_detail_response_without_title_uses_search_row_identity(self):
+        from types import SimpleNamespace
+
+        detail = {"data": {"marketplaceJobPosting": {
+            "id": "job-125", "title": "",
+            "content": {"description": "<p>Full detail without a title field</p>"},
+        }}}
+
+        class FakeAdapter:
+            def call(self, tool, arguments):
+                envelope = {"content": [{"type": "text", "text": json.dumps(detail)}]}
+                return SimpleNamespace(ok=True, text=json.dumps(envelope), error="")
+
+        payload = {"jobs": [{
+            "id": "job-125", "title": "Search row title",
+            "description_snippet": "Preview only",
+        }]}
+        enriched = enrich_search_payload_with_full_descriptions(payload, FakeAdapter())
+        row = enriched["jobs"][0]
+        self.assertEqual(row["description_clean"], "Full detail without a title field")
+        self.assertEqual(row["description_status"], "full")
+        self.assertEqual(normalize_upwork_job(row)["title"], "Search row title")
+
     def test_failed_detail_lookup_keeps_snippet_incomplete(self):
         from types import SimpleNamespace
 
