@@ -77,15 +77,21 @@ grant update (
 -- This RPC deliberately accepts no user-owned fields. On conflict it can update
 -- only proposal competition metadata, last_synced_at, and a missing/incomplete
 -- description. All protected fields retain their existing values.
-create or replace function public.safe_upsert_upwork_jobs(p_jobs jsonb)
+-- Drop the earlier authenticated-user signature so no legacy overload remains callable.
+drop function if exists public.safe_upsert_upwork_jobs(jsonb);
+
+create function public.safe_upsert_upwork_jobs(p_user_id uuid, p_jobs jsonb)
 returns setof public.upwork_jobs
 language plpgsql
 security definer
 set search_path = public
 as $$
 begin
-    if auth.uid() is null then
-        raise exception 'Authentication required';
+    if coalesce(auth.role(), '') <> 'service_role' then
+        raise exception 'Service role required';
+    end if;
+    if p_user_id is null then
+        raise exception 'p_user_id is required';
     end if;
     if jsonb_typeof(p_jobs) is distinct from 'array' then
         raise exception 'p_jobs must be a JSON array';
@@ -152,7 +158,7 @@ begin
         opportunity_score, source_payload
     )
     select
-        auth.uid(), upwork_job_id, title, coalesce(description_clean, ''),
+        p_user_id, upwork_job_id, title, coalesce(description_clean, ''),
         coalesce(description_status, 'missing'), published_at, coalesce(fetched_at, now()),
         budget_type, budget_min, budget_max, proposals_min, proposals_max,
         proposals_label, coalesce(last_synced_at, now()), client_verified,
@@ -184,5 +190,5 @@ begin
 end;
 $$;
 
-revoke all privileges on function public.safe_upsert_upwork_jobs(jsonb) from public, anon;
-grant execute on function public.safe_upsert_upwork_jobs(jsonb) to authenticated;
+revoke all privileges on function public.safe_upsert_upwork_jobs(uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.safe_upsert_upwork_jobs(uuid, jsonb) to service_role;
