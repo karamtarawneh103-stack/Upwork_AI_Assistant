@@ -300,14 +300,21 @@ def enrich_search_results_with_details(
         }]
         return result_payload
 
-    saved_full_ids = {
-        str(saved.get("upwork_job_id"))
+    saved_full_by_id = {
+        str(saved.get("upwork_job_id")): saved
         for saved in saved_rows
         if isinstance(saved, dict) and saved.get("upwork_job_id") and _has_full_description(saved)
     }
     errors: list[dict[str, str]] = []
     for row_index, job_id, search_row in candidates:
-        if job_id in saved_full_ids:
+        if job_id in saved_full_by_id:
+            saved_description = saved_full_by_id[job_id].get("description_clean") or saved_full_by_id[job_id].get("description")
+            rows[row_index] = {
+                **search_row,
+                "description": saved_description,
+                "description_clean": saved_description,
+                "description_status": "full",
+            }
             continue
         try:
             detail_args = {
