@@ -413,8 +413,14 @@ def poll_search_jobs(
 
             try:
                 parsed = decode_mcp_response(result.text)
-            except JobReadError:
-                parsed = {"raw_text": result.text[:20000]}
+            except JobReadError as exc:
+                # Never mark a truncated or malformed MCP response completed.
+                # Persisting a clipped raw_text made the queue look successful
+                # while guaranteeing that the backend could not save the jobs.
+                raise AgentError(
+                    "Upwork MCP returned malformed or truncated JSON; refusing to "
+                    f"complete this search with partial data: {exc}"
+                ) from exc
             if isinstance(parsed, list):
                 result_payload = {"results": parsed}
             elif isinstance(parsed, dict):
