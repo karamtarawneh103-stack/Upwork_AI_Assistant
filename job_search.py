@@ -11,45 +11,52 @@ class JobReadError(RuntimeError):
     pass
 
 
+def _parse_json_candidate(candidate: str) -> Any:
+    """Parse plain or repeatedly JSON-escaped text without accepting partial data."""
+    attempts = [candidate.strip()]
+    current = candidate.strip()
+    # MCP/Codex sometimes serializes an already-serialized JSON document as text.
+    # Decode one escaping layer at a time; never truncate or heuristically repair it.
+    for _ in range(3):
+        if '\\\\"' not in current and '\\\\n' not in current:
+            break
+        current = current.replace('\\\\"', '"').replace('\\\\/', '/')
+        current = current.replace('\\\\n', '\\n').replace('\\\\r', '\\r').replace('\\\\t', '\\t')
+        attempts.append(current)
+    last_error = None
+    for item in attempts:
+        try:
+            value = json.loads(item)
+            # A JSON string containing another JSON document is a common wrapper.
+            for _ in range(3):
+                if not isinstance(value, str):
+                    break
+                value = json.loads(value)
+            return value
+        except (json.JSONDecodeError, TypeError) as exc:
+            last_error = exc
+    raise JobReadError(f"Malformed or truncated JSON response; refusing partial job data ({last_error}).")
+
+
 def decode_mcp_response(text: str) -> Any:
     """Decode JSON returned directly or inside common MCP/Codex envelopes."""
     raw = (text or "").strip()
     if not raw:
         raise JobReadError("The MCP response was empty.")
     candidate = raw
-    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", candidate, flags=re.I | re.S)
+    fenced = re.fullmatch(r"```(?:json)?\\s*(.*?)\\s*```", candidate, flags=re.I | re.S)
     if fenced:
         candidate = fenced.group(1).strip()
+
     try:
-        value = json.loads(candidate)
-    except json.JSONDecodeError:
-        # Some Codex versions include a short preface. Find one complete JSON value,
-        # respecting strings and escapes instead of truncating at the first brace.
+        value = _parse_json_candidate(candidate)
+    except JobReadError:
+        # Codex may prepend explanatory prose. Locate the first JSON object/array,
+        # then require that the complete balanced value parses successfully.
         start = next((i for i, char in enumerate(candidate) if char in "[{"), None)
-        value = None
-        if start is not None:
-            opening = candidate[start]
-            closing = "]" if opening == "[" else "}"
-            depth, quoted, escaped, end = 0, False, False, None
-            for i in range(start, len(candidate)):
-                char = candidate[i]
-                if quoted:
-                    if escaped: escaped = False
-                    elif char == "\\": escaped = True
-                    elif char == '"': quoted = False
-                    continue
-                if char == '"': quoted = True
-                elif char in "[{": depth += 1
-                elif char in "]}":
-                    depth -= 1
-                    if depth == 0:
-                        end = i + 1
-                        break
-            if end is not None:
-                try: value = json.loads(candidate[start:end])
-                except json.JSONDecodeError: value = None
-        if value is None:
+        if start is None:
             raise JobReadError(f"Unexpected non-JSON response: {raw[:1200]}")
+        value = _parse_json_candidate(candidate[start:])
     return unwrap_mcp(value)
 
 
