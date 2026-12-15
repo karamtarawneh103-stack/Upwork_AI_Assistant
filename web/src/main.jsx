@@ -1385,12 +1385,13 @@ function App() {
                       <button type="button" className="primary-button job-primary-action" onClick={() => { prepareLiveJobProposal(item); analyzeOpportunity(item, actionKey); }} disabled={!session || !decisionId || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل وإعداد عرض"}</button>
                       <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "interested" })} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم" : "مهتم"}</button>
                       <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "ignored" })} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
+                      <button type="button" className={decision === "applied" ? "decision-button selected" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "applied" })} disabled={!session || !decisionId}>{decision === "applied" ? "✓ سُجّل التقديم" : "تسجيل: تم التقديم"}</button>
                       {url && <a className="decision-button job-open-link" href={url} target="_blank" rel="noreferrer">فتح على Upwork ↗</a>}
                     </div>
                     {decision === "interested" && <p className="decision-feedback">محفوظة في قائمة الوظائف المهتم بها.</p>}
                     {decision === "ignored" && <p className="decision-feedback muted">محفوظة في قائمة الوظائف المتجاهلة. يمكنك تغيير القرار.</p>}
                     <label className="job-notes-field"><span>ملاحظاتك الخاصة</span><textarea defaultValue={item.notes || ""} rows="2" maxLength="10000" onBlur={(event) => { if (event.target.value !== (item.notes || "")) updateUpworkJob(item, { notes: event.target.value }); }} /></label>
-                    {opportunityAnalysis[actionKey] && <div className="status-card"><p>{opportunityAnalysis[actionKey]}</p></div>}
+                    {(opportunityAnalysis[actionKey] || item.ai_analysis?.analysis_ar) && <div className="status-card"><p>{opportunityAnalysis[actionKey] || item.ai_analysis.analysis_ar}</p></div>}
                   </div>
                 </details>;
               })}
