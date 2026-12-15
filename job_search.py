@@ -44,7 +44,7 @@ def decode_mcp_response(text: str) -> Any:
     if not raw:
         raise JobReadError("The MCP response was empty.")
     candidate = raw
-    fenced = re.fullmatch(r"```(?:json)?\\s*(.*?)\\s*```", candidate, flags=re.I | re.S)
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", candidate, flags=re.I | re.S)
     if fenced:
         candidate = fenced.group(1).strip()
 
