@@ -76,8 +76,23 @@ def unwrap_mcp(value: Any) -> Any:
                     text_parts = [part.get("text", "") for part in content if isinstance(part, dict) and part.get("type") == "text"]
                     if text_parts:
                         joined = "\n".join(text_parts)
-                        try: value = json.loads(joined); break
-                        except json.JSONDecodeError: raise JobReadError(f"MCP returned text rather than job JSON: {joined[:1200]}")
+                        try:
+                            value = json.loads(joined)
+                        except json.JSONDecodeError:
+                            # Some Codex builds double-escape the MCP text payload.
+                            # Decode exactly one additional JSON-string layer, then parse the object.
+                            escaped_text = joined.replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
+                            try:
+                                unescaped = json.loads('"' + escaped_text + '"')
+                                value = json.loads(unescaped)
+                            except (json.JSONDecodeError, TypeError):
+                                raise JobReadError(f"MCP returned text rather than job JSON: {joined[:1200]}")
+                        if isinstance(value, str):
+                            try:
+                                value = json.loads(value)
+                            except json.JSONDecodeError:
+                                pass
+                        break
                 return value
         elif isinstance(value, list):
             return value
