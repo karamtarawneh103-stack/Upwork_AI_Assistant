@@ -1,7 +1,8 @@
 import json
 import unittest
 
-from job_search import JobReadError, JobSearchSession, decode_mcp_response, extract_job_page
+from job_search import (JobReadError, JobSearchSession, decode_mcp_response, extract_job_page,
+                         enrich_search_payload_with_full_descriptions, normalize_upwork_job)
 from mcp_adapter import CodexMCPAdapter
 
 
@@ -170,6 +171,49 @@ class MCPAdapterResultTests(unittest.TestCase):
         }}
         raw = json.dumps(event)
         self.assertEqual(CodexMCPAdapter._last_mcp_tool_result(raw, "find_jobs"), "")
+
+
+class FullDescriptionEnrichmentTests(unittest.TestCase):
+    def test_fetches_and_marks_only_verified_full_description(self):
+        from types import SimpleNamespace
+
+        detail = {"data": {"marketplaceJobPosting": {
+            "id": "job-123", "title": "Python API",
+            "content": {"description": "<p>Complete original description</p>"},
+        }}}
+
+        class FakeAdapter:
+            def call(self, tool, arguments):
+                self.assertion = (tool, arguments)
+                envelope = {"content": [{"type": "text", "text": json.dumps(detail)}]}
+                return SimpleNamespace(ok=True, text=json.dumps(envelope), error="")
+
+        adapter = FakeAdapter()
+        payload = {"jobs": [{
+            "id": "job-123", "title": "Python API",
+            "description_snippet": "Preview only",
+        }]}
+        enriched = enrich_search_payload_with_full_descriptions(payload, adapter)
+        row = enriched["jobs"][0]
+        self.assertEqual(adapter.assertion, ("find_jobs", {"action": "get", "params": {"id": "job-123"}}))
+        self.assertEqual(row["description_clean"], "Complete original description")
+        self.assertEqual(row["description_status"], "full")
+        self.assertEqual(normalize_upwork_job(row)["description_status"], "full")
+
+    def test_failed_detail_lookup_keeps_snippet_incomplete(self):
+        from types import SimpleNamespace
+
+        class FakeAdapter:
+            def call(self, tool, arguments):
+                return SimpleNamespace(ok=False, text="", error="detail unavailable")
+
+        payload = {"jobs": [{
+            "id": "job-124", "title": "Design", "description_snippet": "Preview only",
+        }]}
+        enriched = enrich_search_payload_with_full_descriptions(payload, FakeAdapter())
+        row = enriched["jobs"][0]
+        self.assertIn("detail unavailable", row["description_fetch_error"])
+        self.assertEqual(normalize_upwork_job(row)["description_status"], "incomplete")
 
 
 if __name__ == "__main__":
