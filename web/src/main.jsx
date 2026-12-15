@@ -21,6 +21,8 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishabl
 const supabase = supabaseUrl && supabaseAnonKey
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null;
+// This deployment is intentionally restricted to its single owner account.
+const OWNER_USER_ID = "fa29cf0c-00c8-4be5-81c6-ecbe96665aad";
 
 function readLocalSearches() {
   try {
@@ -158,12 +160,24 @@ function App() {
   useEffect(() => {
     if (!supabase) return undefined;
     let active = true;
-    supabase.auth.getSession().then(({ data, error }) => {
+    supabase.auth.getSession().then(async ({ data, error }) => {
       if (!active) return;
       if (error) setAuthMessage(error.message);
-      setSession(data?.session || null);
+      const currentSession = data?.session || null;
+      if (currentSession?.user?.id && currentSession.user.id !== OWNER_USER_ID) {
+        await supabase.auth.signOut();
+        setSession(null);
+        setAuthMessage("هذا التطبيق مخصص للحساب الشخصي المصرح به فقط.");
+        return;
+      }
+      setSession(currentSession);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (nextSession?.user?.id && nextSession.user.id !== OWNER_USER_ID) {
+        setSession(null);
+        setAuthMessage("هذا التطبيق مخصص للحساب الشخصي المصرح به فقط.");
+        return;
+      }
       setSession(nextSession);
       setAuthMessage("");
       if (event === "PASSWORD_RECOVERY") {
@@ -796,6 +810,10 @@ function App() {
         password: authPassword
       });
       if (result.error) throw result.error;
+      if (result.data?.user?.id !== OWNER_USER_ID) {
+        await supabase.auth.signOut();
+        throw new Error("هذا التطبيق مخصص للحساب الشخصي المصرح به فقط.");
+      }
       setAuthMessage("تم تسجيل الدخول.");
       setAuthPassword("");
     } catch (error) {
