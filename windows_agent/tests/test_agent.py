@@ -111,7 +111,11 @@ class WindowsAgentTests(unittest.TestCase):
             )
         self.assertEqual(adapter.calls, [])
         self.assertEqual(result["results"][0]["description"], "Already saved full text")
+        self.assertEqual(result["results"][0]["description_clean"], "Already saved full text")
+        self.assertEqual(result["results"][0]["full_description"], "Already saved full text")
         self.assertEqual(result["results"][0]["description_status"], "full")
+        for flag in ("description_truncated", "is_description_truncated", "is_truncated", "truncated"):
+            self.assertNotIn(flag, result["results"][0])
         self.assertNotIn("detail_fetch_errors", result)
 
     def test_one_detail_failure_does_not_stop_remaining_jobs(self):
@@ -131,7 +135,9 @@ class WindowsAgentTests(unittest.TestCase):
                 }))
         rows = [
             {"id": "bad", "title": "Bad job", "description_snippet": "short preview"},
-            {"id": "good", "title": "Good job", "description_snippet": "short preview"},
+            {"id": "good", "title": "Good job", "description_snippet": "short preview",
+             "description_truncated": True, "is_description_truncated": True,
+             "is_truncated": True, "truncated": True},
         ]
         with patch("windows_agent.agent.api_request", return_value=[]):
             adapter = FakeAdapter()
@@ -140,6 +146,11 @@ class WindowsAgentTests(unittest.TestCase):
             )
         self.assertEqual(adapter.calls, ["bad", "good"])
         self.assertEqual(result["results"][1]["description"], "Full original description from Upwork")
+        self.assertEqual(result["results"][1]["description_clean"], "Full original description from Upwork")
+        self.assertEqual(result["results"][1]["full_description"], "Full original description from Upwork")
+        self.assertEqual(result["results"][1]["description_status"], "full")
+        for flag in ("description_truncated", "is_description_truncated", "is_truncated", "truncated"):
+            self.assertNotIn(flag, result["results"][1])
         self.assertIn("description_fetch_error", result["results"][0])
         self.assertEqual(len(result["detail_fetch_errors"]), 1)
         self.assertEqual(result["detail_fetch_errors"][0]["job_id"], "bad")
