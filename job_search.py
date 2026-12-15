@@ -29,9 +29,9 @@ def _parse_json_candidate(candidate: str) -> Any:
             last_error = exc
             # Some MCP/Codex versions double-escape structural quotes without
             # wrapping the document as a JSON string. Remove one layer at a time.
-            doubled_quote = "\\" + '"'
+            doubled_quote = "\\\\" + '"'
             if doubled_quote in current:
-                current = current.replace(doubled_quote, "\"")
+                current = current.replace(doubled_quote, "\\" + '"')
                 continue
             try:
                 # Decode an unquoted escaped JSON document as JSON string contents.
