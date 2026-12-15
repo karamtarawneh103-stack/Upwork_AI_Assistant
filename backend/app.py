@@ -560,8 +560,43 @@ def finish_agent_job(
     token: str = Depends(_access_token),
     claims: dict[str, Any] = Depends(get_current_user),
 ) -> Any:
-    """Submit a completed read-only search result for the authenticated user's job."""
+    """Persist the MCP result and its database-sync outcome for the authenticated user."""
     from datetime import datetime, timezone
+
+    sync_result: dict[str, Any] = {"normalized_count": 0, "saved_count": 0}
+    stored_payload = payload.result_payload
+
+    if payload.status == "completed":
+        try:
+            normalized = normalize_upwork_jobs(payload.result_payload)
+            sync_result["normalized_count"] = len(normalized)
+            if normalized:
+                saved = _supabase_service_role_request(
+                    "POST", "rpc/safe_upsert_upwork_jobs",
+                    json_body={"p_user_id": claims["sub"], "p_jobs": normalized},
+                    prefer="return=representation",
+                )
+                sync_result["saved_count"] = len(saved) if isinstance(saved, list) else 0
+                if sync_result["saved_count"] != len(normalized):
+                    sync_result["sync_warning"] = (
+                        f"Supabase confirmed {sync_result['saved_count']} saved rows "
+                        f"for {len(normalized)} normalized jobs."
+                    )
+            else:
+                sync_result["sync_warning"] = "The MCP response contained no job records to save."
+        except JobReadError as exc:
+            sync_result["sync_warning"] = str(exc)
+        except HTTPException as exc:
+            sync_result["sync_warning"] = str(exc.detail)
+
+        # Keep the synchronization outcome with the durable job record. A
+        # completed MCP call must never look like a successful database sync
+        # when normalization or the privileged upsert failed.
+        if isinstance(stored_payload, dict):
+            stored_payload = {**stored_payload, "_database_sync": sync_result}
+        else:
+            stored_payload = {"data": stored_payload, "_database_sync": sync_result}
+
     result = _supabase_rest_request(
         "PATCH", "agent_jobs", token,
         params={
@@ -572,7 +607,7 @@ def finish_agent_job(
         },
         json_body={
             "status": payload.status,
-            "result_payload": payload.result_payload,
+            "result_payload": stored_payload,
             "error_message": payload.error_message,
             "finished_at": datetime.now(timezone.utc).isoformat(),
         },
@@ -583,31 +618,6 @@ def finish_agent_job(
             status_code=404,
             detail={"code": "agent_job_not_found", "message": "No running job with this ID belongs to the signed-in user."},
         )
-    sync_result: dict[str, Any] = {"saved_count": 0}
-    if payload.status == "completed":
-        queued = _supabase_rest_request(
-            "GET", "agent_jobs", token,
-            params={"select": "request_payload", "id": f"eq.{job_id}",
-                    "user_id": f"eq.{claims['sub']}", "limit": "1"},
-        )
-        request_payload = queued[0].get("request_payload", {}) if queued else {}
-        try:
-            normalized = normalize_upwork_jobs(payload.result_payload)
-            if normalized:
-                # The end-user JWT was verified above; the owner ID is taken only
-                # from its signed subject claim, never from the submitted job payload.
-                saved = _supabase_service_role_request(
-                    "POST", "rpc/safe_upsert_upwork_jobs",
-                    json_body={"p_user_id": claims["sub"], "p_jobs": normalized},
-                    prefer="return=representation",
-                )
-                sync_result["saved_count"] = len(saved) if isinstance(saved, list) else 0
-        except JobReadError as exc:
-            sync_result["sync_warning"] = str(exc)
-        except HTTPException as exc:
-            # Keep the MCP result available in the job history; surface the DB failure
-            # separately so the user can retry the manual sync without losing the result.
-            sync_result["sync_warning"] = str(exc.detail)
     return {"job": result, "database_sync": sync_result}
 
 
