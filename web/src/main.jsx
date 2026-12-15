@@ -77,6 +77,7 @@ function App() {
   const [taskDrafts, setTaskDrafts] = useState({});
   const [taskStatusFilter, setTaskStatusFilter] = useState("all");
   const [proposalTitle, setProposalTitle] = useState("");
+  const [proposalEditingId, setProposalEditingId] = useState(null);
   const [proposalEnglish, setProposalEnglish] = useState("");
   const [proposalArabic, setProposalArabic] = useState("");
   const [proposalDescription, setProposalDescription] = useState("");
@@ -541,17 +542,40 @@ function App() {
   async function createProposal(event) {
     event.preventDefault();
     try {
-      await apiRequest("/api/v1/proposals", {
-        method: "POST",
-        body: JSON.stringify({
-          title: proposalTitle, cover_letter_en: proposalEnglish, cover_letter_ar: proposalArabic
-        })
-      });
+      if (proposalEditingId) {
+        await apiRequest(`/api/v1/proposals/${proposalEditingId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ title: proposalTitle, cover_letter_en: proposalEnglish, cover_letter_ar: proposalArabic })
+        });
+      } else {
+        await apiRequest("/api/v1/proposals", {
+          method: "POST",
+          body: JSON.stringify({ title: proposalTitle, cover_letter_en: proposalEnglish, cover_letter_ar: proposalArabic })
+        });
+      }
       setProposalTitle("");
       setProposalEnglish("");
       setProposalArabic("");
+      setProposalEditingId(null);
       await loadWorkspace();
-      setWorkspaceMessage("حُفظت مسودة العرض. لم يتم إرسالها إلى Upwork.");
+      setWorkspaceMessage(proposalEditingId ? "تم تحديث مسودة العرض. لم يتم إرسالها إلى Upwork." : "حُفظت مسودة العرض. لم يتم إرسالها إلى Upwork.");
+    } catch (error) { setWorkspaceMessage(error.message); }
+  }
+
+  function editProposal(proposal) {
+    setProposalEditingId(proposal.id);
+    setProposalTitle(proposal.title || "");
+    setProposalEnglish(proposal.cover_letter_en || "");
+    setProposalArabic(proposal.cover_letter_ar || "");
+    setWorkspaceMessage("أنت تعدّل مسودة محفوظة. احفظ التعديلات بعد المراجعة.");
+  }
+
+  async function updateProposalStatus(proposalId, status) {
+    const messages = { draft: "أُعيد العرض إلى المسودات.", review: "أُرسل العرض إلى مرحلة المراجعة الداخلية فقط.", approved: "اعتمدت العرض للمراجعة النهائية؛ لم يُرسل إلى Upwork." };
+    try {
+      await apiRequest(`/api/v1/proposals/${proposalId}`, { method: "PATCH", body: JSON.stringify({ status }) });
+      await loadWorkspace();
+      setWorkspaceMessage(messages[status] || "تم تحديث حالة العرض.");
     } catch (error) { setWorkspaceMessage(error.message); }
   }
 
@@ -1031,10 +1055,19 @@ function App() {
             <button type="button" className="secondary-button" onClick={generateProposalDraft} disabled={!session || !proposalTitle.trim() || !proposalDescription.trim()}>توليد مسودة بمساعدة AI</button>
             <textarea value={proposalEnglish} onChange={(e) => setProposalEnglish(e.target.value)} placeholder="Cover letter (English)" rows="5" />
             <textarea value={proposalArabic} onChange={(e) => setProposalArabic(e.target.value)} placeholder="الترجمة العربية للمراجعة" rows="5" />
-            <button className="secondary-button" type="submit" disabled={!session}>حفظ المسودة</button>
+            <div className="form-actions"><button className="secondary-button" type="submit" disabled={!session}>{proposalEditingId ? "حفظ تعديلات المسودة" : "حفظ المسودة"}</button>{proposalEditingId && <button type="button" className="text-button" onClick={() => { setProposalEditingId(null); setProposalTitle(""); setProposalEnglish(""); setProposalArabic(""); }}>إلغاء التعديل</button>}</div>
           </form>
-          <div className="saved-list">{proposals.map((proposal) => <article className="saved-item" key={proposal.id}>
-            <div><strong>{proposal.title}</strong><small>الحالة: {proposal.status}</small><p>{proposal.cover_letter_en}</p></div>
+          <div className="saved-list proposal-list">{proposals.map((proposal) => <article className="saved-item proposal-item" key={proposal.id}>
+            <div className="proposal-copy"><strong>{proposal.title}</strong><small>الحالة: {({ draft: "مسودة", review: "قيد المراجعة", approved: "معتمد داخلياً", withdrawn: "مسحوب" })[proposal.status] || proposal.status}</small>
+              <p><b>النص الإنجليزي</b><br />{proposal.cover_letter_en || "لا يوجد نص إنجليزي محفوظ."}</p>
+              <p><b>الترجمة العربية</b><br />{proposal.cover_letter_ar || "لا توجد ترجمة عربية محفوظة."}</p>
+              <div className="proposal-actions"><button type="button" className="decision-button" onClick={() => editProposal(proposal)}>تعديل المسودة</button>
+                {proposal.status === "draft" && <button type="button" className="decision-button" onClick={() => updateProposalStatus(proposal.id, "review")}>إرسال للمراجعة الداخلية</button>}
+                {proposal.status === "review" && <button type="button" className="decision-button selected" onClick={() => updateProposalStatus(proposal.id, "approved")}>اعتماد العرض</button>}
+                {proposal.status !== "draft" && proposal.status !== "withdrawn" && <button type="button" className="decision-button" onClick={() => updateProposalStatus(proposal.id, "draft")}>إعادته إلى المسودة</button>}
+              </div>
+              <p className="proposal-safety-note">هذه الحالة داخل التطبيق فقط؛ لا يتم تقديم العرض أو إرساله إلى Upwork.</p>
+            </div>
           </article>)}</div>
         </section>
 
