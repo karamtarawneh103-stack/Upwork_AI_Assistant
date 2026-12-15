@@ -219,18 +219,23 @@ class ApiFoundationTests(unittest.TestCase):
         finished = [{"id": "job-1", "status": "completed"}]
         mocked = Mock(status_code=200, content=b'[{"id":"job-1","status":"completed"}]')
         mocked.json.return_value = finished
+        queued = Mock(status_code=200, content=b'[{"request_payload":{}}]')
+        queued.json.return_value = [{"request_payload": {}}]
         with patch("backend.app.verify_access_token", return_value=claims), \
-             patch("backend.app.httpx.request", return_value=mocked) as request:
+             patch("backend.app.httpx.request", side_effect=[mocked, queued]) as request:
             response = self.client.patch(
                 "/api/v1/agent-jobs/job-1",
                 headers={"Authorization": "Bearer user-token"},
                 json={"status": "completed", "result_payload": {"jobs": []}},
             )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), finished)
-        self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
-        self.assertEqual(request.call_args.kwargs["params"]["status"], "eq.running")
-        self.assertEqual(request.call_args.kwargs["json"]["result_payload"], {"jobs": []})
+        self.assertEqual(response.json(), {"job": finished, "database_sync": {"saved_count": 0}})
+        finish_call = request.call_args_list[0]
+        self.assertEqual(finish_call.kwargs["params"]["user_id"], "eq.verified-user")
+        self.assertEqual(finish_call.kwargs["params"]["status"], "eq.running")
+        self.assertEqual(finish_call.kwargs["json"]["result_payload"], {"jobs": []})
+        lookup_call = request.call_args_list[1]
+        self.assertEqual(lookup_call.kwargs["params"]["user_id"], "eq.verified-user")
 
     def test_service_role_request_fails_clearly_when_key_is_missing(self):
         from backend.app import _supabase_service_role_request

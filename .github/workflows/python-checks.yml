@@ -41,7 +41,7 @@ jobs:
           node-version: "20"
       - name: Install web dependencies
         working-directory: web
-        run: npm install
+        run: npm ci
       - name: Build web application
         working-directory: web
         run: npm run build
