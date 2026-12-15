@@ -231,6 +231,50 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["params"]["status"], "eq.running")
         self.assertEqual(request.call_args.kwargs["json"]["result_payload"], {"jobs": []})
 
+    def test_completed_agent_job_uses_service_role_rpc_with_verified_user_id(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        finished = [{"id": "job-1", "status": "completed"}]
+        mocked = Mock(status_code=200, content=b'[{"id":"job-1","status":"completed"}]')
+        mocked.json.return_value = finished
+        normalized = [{"upwork_job_id": "upwork-123", "title": "Verified title"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \
+             patch("backend.app._supabase_rest_request", return_value=finished) as user_request, \
+             patch("backend.app.normalize_upwork_jobs", return_value=normalized), \
+             patch("backend.app._supabase_service_role_request", return_value=[{"upwork_job_id": "upwork-123"}]) as privileged:
+            response = self.client.patch(
+                "/api/v1/agent-jobs/job-1",
+                headers={"Authorization": "Bearer user-token"},
+                json={"status": "completed", "result_payload": {"jobs": [{"id": "upwork-123"}]}},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["database_sync"]["saved_count"], 1)
+        self.assertEqual(user_request.call_args.args[:3], ("PATCH", "agent_jobs", "user-token"))
+        self.assertEqual(privileged.call_args.args[:2], ("POST", "rpc/safe_upsert_upwork_jobs"))
+        self.assertEqual(privileged.call_args.kwargs["json_body"], {
+            "p_user_id": "verified-user", "p_jobs": normalized
+        })
+        self.assertEqual(privileged.call_args.kwargs["prefer"], "return=representation")
+
+    def test_completed_agent_job_reports_missing_service_role_key(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        finished = [{"id": "job-1", "status": "completed"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \
+             patch("backend.app._supabase_rest_request", return_value=finished), \
+             patch("backend.app.normalize_upwork_jobs", return_value=[{"upwork_job_id": "123", "title": "Job"}]), \
+             patch("backend.app._supabase_service_role_request", side_effect=HTTPException(
+                 status_code=503,
+                 detail={"code": "supabase_service_role_not_configured",
+                         "message": "Set SUPABASE_SERVICE_ROLE_KEY in Render."},
+             )) as privileged:
+            response = self.client.patch(
+                "/api/v1/agent-jobs/job-1",
+                headers={"Authorization": "Bearer user-token"},
+                json={"status": "completed", "result_payload": {"jobs": [{"id": "123"}]}},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("SUPABASE_SERVICE_ROLE_KEY", response.json()["database_sync"]["sync_warning"])
+        privileged.assert_called_once()
+
     def test_agent_sync_requires_active_owned_device(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
         device_lookup = Mock(status_code=200, content=b"[]")
