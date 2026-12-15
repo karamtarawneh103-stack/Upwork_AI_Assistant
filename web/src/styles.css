@@ -99,3 +99,82 @@
 
 /* Upwork profile and portfolio workspace */
 .profile-manager{display:grid;gap:18px}.profile-sync-notice{border:1px solid #e8d7b4;background:#fffaf0;border-radius:12px;padding:14px 16px;color:#705c36}.profile-sync-notice strong{font-size:13px}.profile-sync-notice p{font-size:12px;line-height:1.8;margin:6px 0 0}.profile-manager-form h3,.portfolio-manager h3{font-size:15px;margin:4px 0 2px;color:#24364b}.profile-manager-form .field{display:grid;gap:7px}.profile-manager-form .field span,.portfolio-manager .field span{font-size:12px;color:#536176}.profile-manager-divider{height:1px;background:#e7ebf0;margin:8px 0}.portfolio-manager{display:grid;gap:14px;border-top:1px solid #e7ebf0;padding-top:18px}.portfolio-draft-list{display:grid;gap:10px}.portfolio-draft-card{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;border:1px solid #e5eaf0;border-radius:11px;padding:14px;background:#fff}.portfolio-draft-card>div{display:grid;gap:6px;min-width:0}.portfolio-draft-card strong{font-size:13px}.portfolio-draft-card small{font-size:11px;color:#7b8798}.portfolio-draft-card p{font-size:12px;line-height:1.8;color:#536176;margin:0;white-space:pre-wrap}.portfolio-draft-card a{font-size:11px;overflow-wrap:anywhere}.profile-manager-footnote{font-size:11px;line-height:1.8;color:#7b8798;margin:0}
+
+
+/* Refined professional workspace theme */
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap');
+:root{
+  font-family:"Cairo","IBM Plex Sans Arabic",Tahoma,sans-serif;
+  color:#17263b;
+  background:#f2f5f9;
+  font-synthesis:none;
+  text-rendering:optimizeLegibility;
+}
+body{background:linear-gradient(135deg,#f5f7fb 0%,#edf2f7 55%,#f6f8fb 100%);font-family:"Cairo","IBM Plex Sans Arabic",Tahoma,sans-serif;color:#17263b}
+button,input,select,textarea{font-family:inherit}
+.sidebar{background:linear-gradient(180deg,#14253d 0%,#101d31 100%);color:#e8eef7;border-left:1px solid #253b58;box-shadow:8px 0 30px #10203912}
+.brand-mark{background:#d8e7f1;color:#18334b;border:1px solid #b9d0df;border-radius:14px}
+.sidebar nav button{color:#b7c5d7;font-size:13px;padding:13px 14px;transition:background .18s ease,color .18s ease}
+.sidebar nav button.active,.sidebar nav button:hover{background:#263c58;color:#fff}
+.sidebar nav button.active{box-shadow:inset -3px 0 #57b5a4}
+.sidebar-note{background:#1b304b;border-color:#304968;color:#c3d0df}
+.pulse{background:#57b5a4}
+.main-content{max-width:1540px;padding:40px clamp(24px,4.2vw,68px)}
+.topbar{margin-bottom:30px}
+.topbar h1{font-size:27px;font-weight:800;color:#14243a;letter-spacing:-.35px}
+.eyebrow{color:#66778d;font-size:12px}
+.connection-pill,.source-tag{font-size:12px;border-color:#d9e1eb;color:#52647a;background:#fff;box-shadow:0 2px 8px #14243a08}
+.intro-card{background:linear-gradient(115deg,#172b45 0%,#203d5a 100%);border:1px solid #294663;border-radius:20px;padding:32px 36px;box-shadow:0 16px 35px #14243a18}
+.intro-card h2{font-size:24px;font-weight:800}
+.intro-card p{font-size:13px;color:#d0dce8}
+.workflow span{color:#85d0c3;border-color:#54718c;font-size:11px}
+.workflow b{color:#fff}
+.section-heading h2{font-size:21px;font-weight:800;color:#1a2d45}
+.section-heading p{font-size:13px;color:#66778d;line-height:1.8}
+.account-card,.filters-card,.saved-searches,.agent-job-entry,.agent-job-card,.task-toolbar,.task-card,.task-empty,.portfolio-draft-card,.auth-panel{
+  border-color:#dce4ed;
+  box-shadow:0 8px 24px #19324c08;
+}
+.account-card{border-radius:16px;padding:20px 22px}
+.filters-card{padding:25px;gap:19px;border-radius:18px}
+.field span,.profile-manager-form .field span,.portfolio-manager .field span{font-size:12px;color:#40536b}
+.field input,.field select,.save-search-form input,.task-toolbar select,.task-card select,.auth-form input{
+  height:46px;border-color:#d6e0ea;border-radius:10px;font-size:13px;color:#1d3048;background:#fff
+}
+.field input:focus,.field select:focus,.save-search-form input:focus,.auth-form input:focus{
+  border-color:#4c9f93;box-shadow:0 0 0 3px #4c9f931c
+}
+.primary-button{background:#287d75;color:#fff;border-radius:10px;padding:13px 21px;font-size:13px;transition:background .18s ease,transform .18s ease}
+.primary-button:hover:not(:disabled){background:#21685f;transform:translateY(-1px)}
+.secondary-button{border-color:#c9dcd8;background:#edf6f4;color:#246c65;border-radius:10px;padding:10px 15px;font-size:12px}
+.text-button{font-size:12px}
+.saved-searches{border-radius:16px;padding:20px 22px}
+.saved-header h3{font-size:15px}
+.saved-header p,.empty-saved{font-size:12px;color:#687b91;line-height:1.8}
+.status-card{border-radius:13px}
+.agent-job-card{border-radius:14px;padding:18px}
+.agent-job-card-top strong{font-size:15px}
+.agent-job-meta span{font-size:11px;background:#f0f4f8;color:#50647b}
+.decision-button{font-size:12px;border-radius:9px;padding:10px 14px}
+.decision-button.selected{background:#e6f3f0;border-color:#9bc9bf;color:#246b62}
+.task-card-main strong{font-size:15px}
+.proposal-copy p{font-size:13px}
+.profile-manager-form h3,.portfolio-manager h3{font-size:16px}
+.saved-opportunities{display:grid;gap:14px}
+.saved-opportunity-list{display:grid;gap:12px}
+.saved-opportunity-card{display:flex;justify-content:space-between;align-items:center;gap:18px;background:#fff;border:1px solid #dce4ed;border-radius:15px;padding:18px 20px;box-shadow:0 8px 24px #19324c08}
+.saved-opportunity-card>div:first-child{display:grid;gap:5px;min-width:0}
+.saved-opportunity-card strong{font-size:15px;color:#1b2e46}
+.saved-opportunity-card small{font-size:11px;color:#74849a;overflow-wrap:anywhere}
+.saved-opportunity-id{direction:ltr;text-align:right}
+.saved-opportunity-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.saved-opportunity-actions a{text-decoration:none;display:inline-flex;align-items:center}
+.main-content[data-page="saved"]>:not(.topbar):not(.account-card):not(.saved-opportunities):not(.global-status):not(footer){display:none!important}
+@media(max-width:700px){
+ .main-content{padding:22px 15px}
+ .topbar h1{font-size:22px}
+ .intro-card{padding:23px}
+ .saved-opportunity-card{align-items:stretch;flex-direction:column}
+ .saved-opportunity-actions{align-items:stretch;flex-direction:column}
+ .saved-opportunity-actions>*{justify-content:center}
+}
