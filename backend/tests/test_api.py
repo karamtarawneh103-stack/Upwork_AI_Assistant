@@ -600,7 +600,7 @@ class ApiFoundationTests(unittest.TestCase):
                 )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
-        self.assertEqual(request.call_args.kwargs["params"]["proposals_min"], "lte.9")
+        self.assertEqual(request.call_args.kwargs["params"]["proposals_max"], "lte.9")
         self.assertEqual(request.call_args.kwargs["params"]["client_verified"], "eq.true")
         self.assertEqual(request.call_args.kwargs["params"]["client_rating"], "gte.4.5")
         self.assertEqual(request.call_args.kwargs["params"]["order"], "opportunity_score.desc.nullslast")
