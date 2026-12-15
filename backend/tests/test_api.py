@@ -566,5 +566,45 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(response.json()["analysis_and_reply"], "Summary and suggested reply")
 
 
+    def test_explicit_job_details_request_queues_find_jobs_get(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        device_response = Mock(status_code=200, content=b'[{"id":"device-1"}]')
+        device_response.json.return_value = [{"id": "device-1"}]
+        queued_response = Mock(status_code=201, content=b'[{"id":"queued-1"}]')
+        queued_response.json.return_value = [{"id": "queued-1"}]
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", side_effect=[device_response, queued_response]) as request:
+            response = self.client.post(
+                "/api/v1/agent-jobs/details",
+                headers={"Authorization": "Bearer user-token"},
+                json={"device_id": "device-1", "job_id": "123456"},
+            )
+        self.assertEqual(response.status_code, 201)
+        payload = request.call_args_list[1].kwargs["json"]["request_payload"]
+        self.assertEqual(payload["tool"], "find_jobs")
+        self.assertEqual(payload["arguments"]["action"], "get")
+        self.assertEqual(payload["arguments"]["params"]["id"], "123456")
+
+    def test_upwork_jobs_are_read_from_user_scoped_database_filters(self):
+        claims = {"sub": "verified-user", "role": "authenticated"}
+        rows = [{"upwork_job_id": "job-1", "user_status": "new"}]
+        mocked = Mock(status_code=200, content=b'[{"upwork_job_id":"job-1","user_status":"new"}]')
+        mocked.json.return_value = rows
+        with patch("backend.app.verify_access_token", return_value=claims), \\
+             patch("backend.app.httpx.request", return_value=mocked) as request:
+            response = self.client.get(
+                "/api/v1/upwork-jobs",
+                headers={"Authorization": "Bearer user-token"},
+                params={"published_within_hours": 24, "proposals_max": 9,
+                        "client_verified": "true", "min_client_rating": 4.5, "sort_by": "score"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
+        self.assertEqual(request.call_args.kwargs["params"]["proposals_min"], "lte.9")
+        self.assertEqual(request.call_args.kwargs["params"]["client_verified"], "eq.true")
+        self.assertEqual(request.call_args.kwargs["params"]["client_rating"], "gte.4.5")
+        self.assertEqual(request.call_args.kwargs["params"]["order"], "opportunity_score.desc.nullslast")
+
+
 if __name__ == "__main__":
     unittest.main()
