@@ -432,6 +432,17 @@ def create_agent_job_details(
     if not devices:
         raise HTTPException(status_code=404, detail={"code": "agent_device_not_found",
             "message": "No active device with this ID belongs to the signed-in user."})
+    saved = _supabase_rest_request(
+        "GET", "upwork_jobs", token,
+        params={"select": "upwork_job_id,description_clean,description_status",
+                "user_id": f"eq.{claims['sub']}",
+                "upwork_job_id": f"eq.{payload.job_id.strip()}", "limit": "1"},
+    )
+    if saved and saved[0].get("description_clean") and saved[0].get("description_status") != "incomplete":
+        raise HTTPException(status_code=409, detail={
+            "code": "job_description_already_saved",
+            "message": "A complete description for this Upwork job is already saved locally; no get request was queued.",
+        })
     return _supabase_rest_request(
         "POST", "agent_jobs", token,
         params={"select": "id,device_id,job_type,status,request_payload,created_at"},
