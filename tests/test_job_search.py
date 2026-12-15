@@ -76,3 +76,16 @@ class CanonicalJobNormalizerTests(unittest.TestCase):
         from job_search import normalize_upwork_job, JobReadError
         with self.assertRaises(JobReadError):
             normalize_upwork_job({"title": "No ID"})
+
+
+    def test_normalizes_nested_marketplace_job_posting_detail_response(self):
+        from job_search import normalize_upwork_job
+        row = normalize_upwork_job({
+            "data": {"marketplaceJobPosting": {
+                "id": "nested-126", "title": "Nested details",
+                "content": {"description": "<p>Complete original description</p>"}
+            }}
+        })
+        self.assertEqual(row["upwork_job_id"], "nested-126")
+        self.assertEqual(row["description_clean"], "Complete original description")
+        self.assertEqual(row["description_status"], "full")
