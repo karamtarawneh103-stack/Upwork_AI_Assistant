@@ -34,10 +34,6 @@ class JobSearchTests(unittest.TestCase):
             extract_job_page({"isError": True, "message": "permission denied"})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CanonicalJobNormalizerTests(unittest.TestCase):
     def test_normalizes_full_description_and_removes_untrusted_wrappers(self):
         from job_search import normalize_upwork_job
@@ -89,3 +85,7 @@ class CanonicalJobNormalizerTests(unittest.TestCase):
         self.assertEqual(row["upwork_job_id"], "nested-126")
         self.assertEqual(row["description_clean"], "Complete original description")
         self.assertEqual(row["description_status"], "full")
+
+
+if __name__ == "__main__":
+    unittest.main()
