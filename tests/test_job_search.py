@@ -11,6 +11,13 @@ class JobSearchTests(unittest.TestCase):
         self.assertEqual(decode_mcp_response('Upwork response:\n{"jobs": [{"id": "1"}]}'),
                          {"jobs": [{"id": "1"}]})
 
+    def test_decode_double_escaped_mcp_text_payload(self):
+        import json
+        payload = {"accounts": [{"name": "Freelancer", "org_uid": "123", "role": "TALENT", "role_label": "Freelancer"}]}
+        double_escaped_text = json.dumps(json.dumps(payload))[1:-1]
+        envelope = json.dumps({"content": [{"type": "text", "text": double_escaped_text}], "isError": False})
+        self.assertEqual(decode_mcp_response(envelope), payload)
+
     def test_extract_cursor_page(self):
         page = extract_job_page({"jobs": [{"id": "a"}], "next_cursor": "next", "hasMore": True})
         self.assertEqual(page["next_cursor"], "next")
