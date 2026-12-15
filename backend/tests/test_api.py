@@ -70,7 +70,7 @@ class ApiFoundationTests(unittest.TestCase):
 
     def test_me_rejects_non_owner_when_personal_account_restriction_is_enabled(self):
         claims = {"sub": "another-user", "role": "authenticated"}
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch.dict(os.environ, {"APP_OWNER_USER_ID": "owner-user"}):
             response = self.client.get("/api/v1/me", headers={"Authorization": "Bearer valid-test-token"})
         self.assertEqual(response.status_code, 403)
@@ -78,7 +78,7 @@ class ApiFoundationTests(unittest.TestCase):
 
     def test_me_allows_the_configured_owner(self):
         claims = {"sub": "owner-user", "email": "owner@example.com", "role": "authenticated"}
-        with patch("backend.app.verify_access_token", return_value=claims), \\
+        with patch("backend.app.verify_access_token", return_value=claims), \
              patch.dict(os.environ, {"APP_OWNER_USER_ID": "owner-user"}):
             response = self.client.get("/api/v1/me", headers={"Authorization": "Bearer valid-test-token"})
         self.assertEqual(response.status_code, 200)
