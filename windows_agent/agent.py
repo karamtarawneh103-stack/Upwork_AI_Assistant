@@ -133,6 +133,18 @@ def authenticate_user() -> str:
     return token
 
 
+def validate_job_request(tool: str, arguments: dict[str, Any]) -> None:
+    """Allow only explicit read-only Upwork search and one-job detail requests."""
+    if tool != "find_jobs" or not isinstance(arguments, dict):
+        raise AgentError("Queue job did not contain an allowed find_jobs request.")
+    action = arguments.get("action")
+    if action not in {"search", "smart_search", "get"}:
+        raise AgentError("Only read-only Upwork job search and get actions are allowed.")
+    params = arguments.get("params") if isinstance(arguments.get("params"), dict) else {}
+    if action == "get" and not (params.get("id") or params.get("job_id")):
+        raise AgentError("A get request must include the exact Upwork job ID or URL.")
+
+
 def poll_search_jobs(
     client: httpx.Client,
     token: str,
