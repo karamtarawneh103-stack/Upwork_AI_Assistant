@@ -230,3 +230,6 @@ __marimo__/
 profile-backup.json
 *.sqlite3
 *.db
+
+# JavaScript dependencies
+node_modules/

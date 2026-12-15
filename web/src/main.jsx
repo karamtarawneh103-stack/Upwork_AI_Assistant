@@ -263,7 +263,7 @@ function App() {
       setProposals(proposalRows || []);
       setLocalOpportunities(opportunityRows || []);
       setClients(clientRows || []);
-device loading      if (profileRow) setProfile({
+      if (profileRow) setProfile({
         display_name: profileRow.display_name || "",
         experience_level: profileRow.experience_level || "",
         english_level: profileRow.english_level || "",
