@@ -31,8 +31,25 @@ class UpworkJobsProtectionTests(unittest.TestCase):
         self.assertIn("alter table public.upwork_jobs enable row level security", self.sql)
         self.assertIn("user_id = (select auth.uid())", self.sql)
         self.assertIn("upwork_jobs_select_own", self.sql)
-        self.assertIn("upwork_jobs_insert_own", self.sql)
+        self.assertNotIn("create policy upwork_jobs_insert_own", self.sql)
+        self.assertIn("drop policy if exists upwork_jobs_insert_own", self.sql)
         self.assertIn("upwork_jobs_update_own", self.sql)
+
+    def test_authenticated_clients_can_update_only_the_six_user_owned_columns(self):
+        self.assertIn("revoke insert, update on table public.upwork_jobs from public, anon, authenticated", self.sql)
+        self.assertIn("grant select on public.upwork_jobs to authenticated", self.sql)
+        grant = self.sql.split("grant update (", 1)[1].split(") on public.upwork_jobs", 1)[0]
+        for column in ("user_status", "notes", "ai_analysis", "ai_score", "proposal_drafts", "is_archived"):
+            self.assertIn(column, grant)
+        self.assertNotIn("grant select, insert, update on public.upwork_jobs", self.sql)
+
+    def test_sync_rpc_is_privileged_but_authentication_and_payload_validation_remain(self):
+        self.assertIn("security definer", self.sql)
+        self.assertIn("set search_path = public", self.sql)
+        self.assertIn("if auth.uid() is null", self.sql)
+        self.assertIn("revoke all privileges on function public.safe_upsert_upwork_jobs(jsonb) from public, anon", self.sql)
+        self.assertIn("grant execute on function public.safe_upsert_upwork_jobs(jsonb) to authenticated", self.sql)
+        self.assertIn("a full description must contain non-empty description_clean", self.sql)
 
 
 if __name__ == "__main__":
