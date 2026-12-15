@@ -126,6 +126,11 @@ function App() {
   const [taskStatusFilter, setTaskStatusFilter] = useState("all");
   const [proposalTitle, setProposalTitle] = useState("");
   const [proposalEditingId, setProposalEditingId] = useState(null);
+  const [proposalEditorOpen, setProposalEditorOpen] = useState(false);
+  const [proposalListSearch, setProposalListSearch] = useState("");
+  const [proposalStatusFilter, setProposalStatusFilter] = useState("all");
+  const [proposalMobileTab, setProposalMobileTab] = useState("english");
+  const [proposalCopied, setProposalCopied] = useState(false);
   const [proposalEnglish, setProposalEnglish] = useState("");
   const [proposalArabic, setProposalArabic] = useState("");
   const [proposalDescription, setProposalDescription] = useState("");
@@ -497,24 +502,25 @@ function App() {
 
 
 
-  async function createAgentSearch(event, cursor = null, queryOverride = undefined) {
+  async function createAgentSearch(event, cursor = null, queryOverride = undefined, filtersOverride = null) {
     event?.preventDefault();
     if (!selectedAgentDeviceId) {
       setWorkspaceMessage("سجّل Windows Agent في حسابك أولاً حتى يمكن تنفيذ البحث عبر Upwork MCP.");
       return;
     }
     setAgentJobBusy(true);
+    const searchFilters = filtersOverride || filters;
     try {
-      const skills = filters.skills.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 5);
+      const skills = searchFilters.skills.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 5);
       const durationMap = {
         less_than_month: "less_than_1_month",
         one_to_three_months: "1_to_3_months",
         three_to_six_months: "3_to_6_months",
         more_than_six_months: "more_than_6_months"
       };
-      const effectiveJobType = filters.payment_type || (filters.project_duration ? "hourly" : (filters.min_budget || filters.max_budget) ? "fixed" : null);
+      const effectiveJobType = searchFilters.payment_type || (searchFilters.project_duration ? "hourly" : (searchFilters.min_budget || searchFilters.max_budget) ? "fixed" : null);
       const hourly = effectiveJobType === "hourly";
-      const verified = filters.client_payment_verified === "true" ? true : null;
+      const verified = searchFilters.client_payment_verified === "true" ? true : null;
       const created = await apiRequest("/api/v1/agent-jobs", {
         method: "POST",
         body: JSON.stringify({
@@ -522,18 +528,18 @@ function App() {
           query: (queryOverride !== undefined ? queryOverride : agentSearchQuery).trim() || null,
           skills,
           job_type: effectiveJobType,
-          experience_level: filters.experience_level === "entry" ? "entry_level" : filters.experience_level || null,
-          budget_min: !hourly && filters.min_budget ? Number(filters.min_budget) : null,
-          budget_max: !hourly && filters.max_budget ? Number(filters.max_budget) : null,
-          rate_min: hourly && filters.min_budget ? Number(filters.min_budget) : null,
-          rate_max: hourly && filters.max_budget ? Number(filters.max_budget) : null,
-          duration: durationMap[filters.project_duration] || null,
-          workload: filters.hours_per_week === "less_than_30" ? "part_time" : filters.hours_per_week === "30_plus" ? "full_time" : null,
-          location: filters.client_country.trim() || null,
+          experience_level: searchFilters.experience_level === "entry" ? "entry_level" : searchFilters.experience_level || null,
+          budget_min: !hourly && searchFilters.min_budget ? Number(searchFilters.min_budget) : null,
+          budget_max: !hourly && searchFilters.max_budget ? Number(searchFilters.max_budget) : null,
+          rate_min: hourly && searchFilters.min_budget ? Number(searchFilters.min_budget) : null,
+          rate_max: hourly && searchFilters.max_budget ? Number(searchFilters.max_budget) : null,
+          duration: durationMap[searchFilters.project_duration] || null,
+          workload: searchFilters.hours_per_week === "less_than_30" ? "part_time" : searchFilters.hours_per_week === "30_plus" ? "full_time" : null,
+          location: searchFilters.client_country.trim() || null,
           verified_payment_only: verified,
-          proposals_max: filters.max_proposals ? Number(filters.max_proposals) : null,
-          days_posted: !((queryOverride !== undefined ? queryOverride : agentSearchQuery).trim()) && filters.posted_within_days ? Number(filters.posted_within_days) : null,
-          sort: filters.sort_by === "newest" ? "recency" : filters.sort_by === "client_spend" ? "client_total_charge" : filters.sort_by === "best_match" && !skills.length ? "relevance" : null,
+          proposals_max: searchFilters.max_proposals ? Number(searchFilters.max_proposals) : null,
+          days_posted: !((queryOverride !== undefined ? queryOverride : agentSearchQuery).trim()) && searchFilters.posted_within_days ? Number(searchFilters.posted_within_days) : null,
+          sort: searchFilters.sort_by === "newest" ? "recency" : searchFilters.sort_by === "client_spend" ? "client_total_charge" : searchFilters.sort_by === "best_match" && !skills.length ? "relevance" : null,
           include_full_details: true,
           mode: "most_recent",
           cursor
@@ -725,6 +731,7 @@ function App() {
       return;
     }
     setProposalTitle(item.title || "Upwork opportunity");
+    setProposalEditorOpen(true);
     setProposalDescription(description);
     setProposalEnglish("");
     setProposalArabic("");
@@ -750,12 +757,14 @@ function App() {
       setProposalEnglish("");
       setProposalArabic("");
       setProposalEditingId(null);
+      setProposalEditorOpen(false);
       await loadWorkspace();
       setWorkspaceMessage(proposalEditingId ? "تم تحديث مسودة العرض. لم يتم إرسالها إلى Upwork." : "حُفظت مسودة العرض. لم يتم إرسالها إلى Upwork.");
     } catch (error) { setWorkspaceMessage(error.message); }
   }
 
   function editProposal(proposal) {
+    setProposalEditorOpen(true);
     setProposalEditingId(proposal.id);
     setProposalTitle(proposal.title || "");
     setProposalEnglish(proposal.cover_letter_en || "");
@@ -915,6 +924,45 @@ function App() {
     }
   }
 
+  async function executeSavedSearch(item) {
+    const selectedFilters = { ...initialFilters, ...(item?.filters || {}) };
+    if (selectedFilters.min_budget && selectedFilters.max_budget && Number(selectedFilters.min_budget) > Number(selectedFilters.max_budget)) {
+      setSourceMessage("معايير البحث المحفوظة غير صالحة: الحد الأدنى للميزانية يتجاوز الحد الأعلى.");
+      return;
+    }
+    if (selectedFilters.project_duration && selectedFilters.payment_type === "fixed") {
+      setSourceMessage("معايير البحث المحفوظة متعارضة: مدة المشروع تتطلب اختيار الدفع بالساعة.");
+      return;
+    }
+    setFilters(selectedFilters);
+    setAgentSearchQuery(selectedFilters.q || "");
+    setSourceMessage("جارٍ تنفيذ عملية البحث المحفوظة: " + item.name);
+    await search(null, selectedFilters);
+  }
+
+  async function copyProposalEnglish() {
+    if (!proposalEnglish.trim()) return;
+    try {
+      await navigator.clipboard.writeText(proposalEnglish);
+      setProposalCopied(true);
+      window.setTimeout(() => setProposalCopied(false), 1800);
+    } catch {
+      setWorkspaceMessage("تعذر النسخ تلقائياً. حدد النص وانسخه يدوياً.");
+    }
+  }
+
+  function startNewProposal() {
+    setProposalEditingId(null);
+    setProposalTitle("");
+    setProposalDescription("");
+    setProposalEnglish("");
+    setProposalArabic("");
+    setProposalMobileTab("english");
+    setProposalEditorOpen(true);
+    setWorkspaceMessage("");
+  }
+
+
   if (supabase && !session?.user) {
     return (
       <div className="auth-screen" dir="rtl">
@@ -999,7 +1047,7 @@ function App() {
           </div>
         </header>
 
-        {workspaceMessage && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
+        {workspaceMessage && activePage !== "proposals" && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
         {geminiTestMessage && <p className="status-card global-status" role="status">{geminiTestMessage}</p>}
 
 
@@ -1345,28 +1393,66 @@ function App() {
             </article>)}</div>}
         </section>
 
-        <section className="workspace-section" id="proposals">
-          <div className="section-heading"><h2>مسودات عروض التقديم</h2><p>اكتب العرض بالإنجليزية واحتفظ بترجمته العربية للمراجعة. لا يوجد إرسال آلي.</p></div>
-          <form className="auth-form" onSubmit={createProposal}>
-            <input value={proposalTitle} onChange={(e) => setProposalTitle(e.target.value)} placeholder="عنوان الفرصة" required />
-            <textarea value={proposalDescription} onChange={(e) => setProposalDescription(e.target.value)} placeholder="وصف الوظيفة الأصلي" rows="4" />
-            <button type="button" className="secondary-button" onClick={generateProposalDraft} disabled={!session || proposalBusy || !proposalTitle.trim() || !proposalDescription.trim()}>{proposalBusy ? "جارٍ التوليد بواسطة Gemini..." : "توليد مسودة بمساعدة AI"}</button>
-            <textarea value={proposalEnglish} onChange={(e) => setProposalEnglish(e.target.value)} placeholder="Cover letter (English)" rows="5" />
-            <textarea value={proposalArabic} onChange={(e) => setProposalArabic(e.target.value)} placeholder="الترجمة العربية للمراجعة" rows="5" />
-            <div className="form-actions"><button className="secondary-button" type="submit" disabled={!session}>{proposalEditingId ? "حفظ تعديلات المسودة" : "حفظ المسودة"}</button>{proposalEditingId && <button type="button" className="text-button" onClick={() => { setProposalEditingId(null); setProposalTitle(""); setProposalEnglish(""); setProposalArabic(""); }}>إلغاء التعديل</button>}</div>
-          </form>
-          <div className="saved-list proposal-list">{proposals.map((proposal) => <article className="saved-item proposal-item" key={proposal.id}>
-            <div className="proposal-copy"><strong>{proposal.title}</strong><small>الحالة: {({ draft: "مسودة", review: "قيد المراجعة", approved: "معتمد داخلياً", withdrawn: "مسحوب" })[proposal.status] || proposal.status}</small>
-              <p><b>النص الإنجليزي</b><br />{proposal.cover_letter_en || "لا يوجد نص إنجليزي محفوظ."}</p>
-              <p><b>الترجمة العربية</b><br />{proposal.cover_letter_ar || "لا توجد ترجمة عربية محفوظة."}</p>
-              <div className="proposal-actions"><button type="button" className="decision-button" onClick={() => editProposal(proposal)}>تعديل المسودة</button>
-                {proposal.status === "draft" && <button type="button" className="decision-button" onClick={() => updateProposalStatus(proposal.id, "review")}>إرسال للمراجعة الداخلية</button>}
-                {proposal.status === "review" && <button type="button" className="decision-button selected" onClick={() => updateProposalStatus(proposal.id, "approved")}>اعتماد العرض</button>}
-                {proposal.status !== "draft" && proposal.status !== "withdrawn" && <button type="button" className="decision-button" onClick={() => updateProposalStatus(proposal.id, "draft")}>إعادته إلى المسودة</button>}
+        <section className="workspace-section proposals-workspace" id="proposals">
+          <div className="section-heading proposals-page-heading">
+            <div><h2>عروض التقديم ومسوداتها</h2><p>مراجعة منظمة للنسخة الإنجليزية وترجمتها العربية. لا يوجد إرسال آلي إلى Upwork.</p></div>
+            <button type="button" className="primary-button" onClick={startNewProposal}>＋ عرض جديد</button>
+          </div>
+          {workspaceMessage && <div className="proposal-notice" role="status"><span>{workspaceMessage}</span><button type="button" aria-label="إغلاق التنبيه" onClick={() => setWorkspaceMessage("")}>×</button></div>}
+          <div className="proposal-split-view">
+            <aside className="proposal-library" aria-label="قائمة عروض التقديم">
+              <div className="proposal-library-tools">
+                <input value={proposalListSearch} onChange={(e) => setProposalListSearch(e.target.value)} placeholder="ابحث في العروض..." aria-label="ابحث في العروض" />
+                <select value={proposalStatusFilter} onChange={(e) => setProposalStatusFilter(e.target.value)} aria-label="تصفية حالة العرض">
+                  <option value="all">كل الحالات</option><option value="draft">مسودة</option><option value="review">قيد المراجعة</option><option value="approved">جاهز داخلياً</option><option value="withdrawn">مسحوب</option>
+                </select>
               </div>
-              <p className="proposal-safety-note">هذه الحالة داخل التطبيق فقط؛ لا يتم تقديم العرض أو إرساله إلى Upwork.</p>
+              <div className="proposal-library-count">{proposals.length.toLocaleString("ar")} عرض محفوظ</div>
+              <div className="proposal-library-list">
+                {proposals.filter((item) => (proposalStatusFilter === "all" || item.status === proposalStatusFilter) && (item.title || "").toLowerCase().includes(proposalListSearch.trim().toLowerCase())).map((proposal) => (
+                  <button type="button" className={`proposal-library-item ${proposalEditingId === proposal.id ? "active" : ""}`} key={proposal.id} onClick={() => editProposal(proposal)}>
+                    <strong>{proposal.title || "عرض دون عنوان"}</strong>
+                    <span className={`proposal-status-badge status-${proposal.status}`}>{({draft:"مسودة",review:"قيد المراجعة",approved:"جاهز داخلياً",withdrawn:"مسحوب"})[proposal.status] || proposal.status}</span>
+                    <small>{formatRelativeArabicDate(proposal.updated_at || proposal.created_at) || "تاريخ غير متاح"}</small>
+                  </button>
+                ))}
+                {proposals.filter((item) => (proposalStatusFilter === "all" || item.status === proposalStatusFilter) && (item.title || "").toLowerCase().includes(proposalListSearch.trim().toLowerCase())).length === 0 && <p className="proposal-library-empty">لا توجد عروض مطابقة لهذا البحث.</p>}
+              </div>
+            </aside>
+            <div className="proposal-editor-panel">
+              {!proposalEditorOpen ? <div className="proposal-empty-state">
+                <div className="proposal-empty-icon">✎</div><h3>اختر عرضاً للمراجعة</h3><p>حدد عرضاً من القائمة، أو أنشئ عرضاً جديداً للبدء.</p>
+                <button type="button" className="primary-button" onClick={startNewProposal}>إنشاء عرض جديد</button>
+              </div> : <form className="proposal-editor-form" onSubmit={createProposal}>
+                <div className="proposal-editor-toolbar">
+                  <label className="proposal-title-field"><span>عنوان الوظيفة</span><input value={proposalTitle} onChange={(e) => setProposalTitle(e.target.value)} placeholder="أدخل عنوان الوظيفة" required /></label>
+                  <label className="proposal-status-field"><span>الحالة</span><select value={proposals.find((item) => item.id === proposalEditingId)?.status || "draft"} disabled={!proposalEditingId} onChange={(e) => proposalEditingId && updateProposalStatus(proposalEditingId, e.target.value)}>
+                    <option value="draft">مسودة</option><option value="review">قيد المراجعة</option><option value="approved">جاهز داخلياً</option><option value="withdrawn">مسحوب</option>
+                  </select></label>
+                  <div className="proposal-toolbar-actions">
+                    <button type="button" className="secondary-button proposal-ai-button" onClick={generateProposalDraft} disabled={!session || proposalBusy || !proposalTitle.trim() || !proposalDescription.trim()}>{proposalBusy ? <><span className="proposal-spinner"></span> جارٍ التوليد</> : "✦ توليد بمساعدة AI"}</button>
+                    <button type="submit" className="primary-button" disabled={!session}>{proposalEditingId ? "حفظ التعديلات" : "حفظ المسودة"}</button>
+                  </div>
+                </div>
+                <label className="proposal-context-field"><span>وصف الوظيفة الأصلي / سياق التوجيه</span><textarea value={proposalDescription} onChange={(e) => setProposalDescription(e.target.value)} placeholder="أضف وصف الوظيفة الأصلي أو توجيهات خاصة لتوليد العرض..." rows="4" /></label>
+                <div className="proposal-language-tabs" role="tablist" aria-label="لغة العرض"><button type="button" className={proposalMobileTab === "english" ? "active" : ""} onClick={() => setProposalMobileTab("english")}>English Proposal</button><button type="button" className={proposalMobileTab === "arabic" ? "active" : ""} onClick={() => setProposalMobileTab("arabic")}>الترجمة العربية</button></div>
+                <div className="proposal-language-grid">
+                  <section className={`proposal-language-card proposal-english-card ${proposalMobileTab === "english" ? "mobile-active" : ""}`}>
+                    <header><div><h3>English Proposal</h3><small>النسخة المخصصة للإرسال بعد مراجعتك</small></div><button type="button" className="proposal-copy-button" onClick={copyProposalEnglish} disabled={!proposalEnglish.trim()}>{proposalCopied ? "تم النسخ ✓" : "نسخ"}</button></header>
+                    <textarea dir="ltr" lang="en" value={proposalEnglish} onChange={(e) => setProposalEnglish(e.target.value)} placeholder="Write your proposal in English..." />
+                    <footer><span>{proposalEnglish.trim() ? proposalEnglish.trim().split(/\s+/).length : 0} كلمة</span><span>{proposalEnglish.length.toLocaleString("ar")} حرف</span></footer>
+                  </section>
+                  <section className={`proposal-language-card proposal-arabic-card ${proposalMobileTab === "arabic" ? "mobile-active" : ""}`}>
+                    <header><div><h3>الترجمة العربية للمراجعة</h3><small>للمراجعة فقط — لا يوجد إرسال آلي</small></div></header>
+                    <textarea dir="rtl" lang="ar" value={proposalArabic} onChange={(e) => setProposalArabic(e.target.value)} placeholder="تظهر هنا الترجمة العربية للمراجعة..." />
+                    <footer><span>{proposalArabic.trim() ? proposalArabic.trim().split(/\s+/).length : 0} كلمة</span><span>{proposalArabic.length.toLocaleString("ar")} حرف</span></footer>
+                  </section>
+                </div>
+                <div className="proposal-editor-bottom"><span>المسودات محفوظة في حسابك. التقديم الفعلي يتم يدوياً عبر Upwork.</span><button type="button" className="text-button" onClick={() => { setProposalEditorOpen(false); setProposalEditingId(null); }}>إغلاق المحرر</button></div>
+              </form>}
             </div>
-          </article>)}</div>
+          </div>
+          <p className="proposal-safety-note">الحالات المعروضة داخل التطبيق فقط؛ اعتماد العرض لا يعني إرساله إلى Upwork.</p>
         </section>
 
 
