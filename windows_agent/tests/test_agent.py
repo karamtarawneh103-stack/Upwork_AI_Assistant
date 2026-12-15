@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from windows_agent.agent import AgentError, load_device, read_import_file, save_device
+from windows_agent.agent import (AgentError, enrich_search_results_with_details, load_device, read_import_file, resolve_freelancer_account, save_device, validate_job_request)
 
 
 class WindowsAgentTests(unittest.TestCase):
@@ -65,7 +65,7 @@ class WindowsAgentTests(unittest.TestCase):
 
     def test_job_request_validation_allows_explicit_get_only_with_id(self):
         from windows_agent.agent import validate_job_request, AgentError
-        validate_job_request("find_jobs", {"action": "get", "params": {"id": "123"}})
+        validate_job_request("find_jobs", {"action": "get", "org_uid": "org-1", "role": "freelancer", "params": {"id": "123"}})
         with self.assertRaises(AgentError):
             validate_job_request("find_jobs", {"action": "get", "params": {}})
         with self.assertRaises(AgentError):
@@ -74,3 +74,74 @@ class WindowsAgentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_resolves_exactly_one_freelancer_account(self):
+        text = json.dumps({"accounts": [
+            {"org_uid": "org-1", "role": "freelancer"},
+            {"org_uid": "org-2", "role": "client"},
+        ]})
+        self.assertEqual(resolve_freelancer_account(text), ("org-1", "freelancer"))
+
+    def test_account_resolution_rejects_ambiguous_freelancer_accounts(self):
+        text = json.dumps({"accounts": [
+            {"org_uid": "org-1", "role": "freelancer"},
+            {"org_uid": "org-2", "role": "freelancer"},
+        ]})
+        with self.assertRaises(AgentError):
+            resolve_freelancer_account(text)
+
+    def test_missing_org_uid_or_unverified_role_is_rejected(self):
+        with self.assertRaises(AgentError):
+            validate_job_request("find_jobs", {"action": "get", "role": "freelancer", "params": {"id": "1"}})
+        with self.assertRaises(AgentError):
+            validate_job_request("find_jobs", {"action": "get", "org_uid": "org-1", "role": "client", "params": {"id": "1"}})
+
+    def test_saved_full_description_skips_find_jobs_get(self):
+        class FakeAdapter:
+            def __init__(self):
+                self.calls = []
+            def call(self, tool, arguments):
+                self.calls.append((tool, arguments))
+                raise AssertionError("get must not be called for a saved full description")
+        with patch("windows_agent.agent.api_request", return_value=[{
+            "upwork_job_id": "123", "description_clean": "Already saved full text",
+            "description_status": "full"
+        }]):
+            adapter = FakeAdapter()
+            result = enrich_search_results_with_details(
+                object(), "token", adapter, "org-1", "freelancer",
+                {"results": [{"id": "123", "title": "Saved job", "description_snippet": "preview"}]},
+            )
+        self.assertEqual(adapter.calls, [])
+        self.assertNotIn("detail_fetch_errors", result)
+
+    def test_one_detail_failure_does_not_stop_remaining_jobs(self):
+        class FakeResult:
+            def __init__(self, ok, text="", error=""):
+                self.ok, self.text, self.error = ok, text, error
+        class FakeAdapter:
+            def __init__(self):
+                self.calls = []
+            def call(self, tool, arguments):
+                self.calls.append(arguments["params"]["id"])
+                if arguments["params"]["id"] == "bad":
+                    return FakeResult(False, error="Upwork returned 403")
+                return FakeResult(True, text=json.dumps({
+                    "id": "good", "title": "Good job",
+                    "description": "Full original description from Upwork",
+                }))
+        rows = [
+            {"id": "bad", "title": "Bad job", "description_snippet": "short preview"},
+            {"id": "good", "title": "Good job", "description_snippet": "short preview"},
+        ]
+        with patch("windows_agent.agent.api_request", return_value=[]):
+            adapter = FakeAdapter()
+            result = enrich_search_results_with_details(
+                object(), "token", adapter, "org-1", "freelancer", {"results": rows}
+            )
+        self.assertEqual(adapter.calls, ["bad", "good"])
+        self.assertEqual(result["results"][1]["description"], "Full original description from Upwork")
+        self.assertEqual(len(result["detail_fetch_errors"]), 1)
+        self.assertEqual(result["detail_fetch_errors"][0]["job_id"], "bad")
+        self.assertIn("403", result["detail_fetch_errors"][0]["reason"])
