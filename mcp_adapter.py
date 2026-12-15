@@ -120,14 +120,20 @@ class CodexMCPAdapter:
             time.sleep(min(0.1, delay))
             delay = self.min_interval - (time.monotonic() - self._last_call)
         args_json = json.dumps(arguments or {}, ensure_ascii=False)
-        account_note = ("First call list_accounts. Continue only when exactly one eligible Freelancer account is returned. "
-                        "If there are zero accounts, report that no eligible account is connected. If there is more than one, "
-                        "do not choose one: stop and report that the user must select an account. For the single eligible "
-                        "account, pass its org_uid as an explicit argument when the tool schema requires it. Use role to confirm account context, but do not add role as an argument unless the tool schema defines it. Never guess either value "
-                        "or include account identifiers in user-facing result text. "
-                        if tool in {"find_jobs", "get_messages", "list_contracts", "list_milestones",
-                                    "list_freelancer_proposals", "list_offers", "get_profile",
-                                    "get_freelancer_financials", "get_freelancer_dashboard"} else "")
+        account_note = (
+            "For list_accounts, return the complete raw JSON from the MCP tool without summarizing or omitting fields. "
+            "The agent needs org_uid and role internally to verify the selected account; these are not secrets and must "
+            "be preserved exactly. Do not infer, redact, or manufacture fields. "
+            if tool == "list_accounts" else
+            ("First call list_accounts. Continue only when exactly one eligible Freelancer account is returned. "
+             "If there are zero accounts, report that no eligible account is connected. If there is more than one, "
+             "do not choose one: stop and report that the user must select an account. For the single eligible "
+             "account, pass its org_uid as an explicit argument when the tool schema requires it. Use role to confirm account context, but do not add role as an argument unless the tool schema defines it. Never guess either value "
+             "or include account identifiers in user-facing result text. "
+             if tool in {"find_jobs", "get_messages", "list_contracts", "list_milestones",
+                         "list_freelancer_proposals", "list_offers", "get_profile",
+                         "get_freelancer_financials", "get_freelancer_dashboard"} else "")
+        )
         prompt = (
             "Use the configured Upwork MCP server only. " + account_note +
             "Perform exactly this read-only tool call: "
