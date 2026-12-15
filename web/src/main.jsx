@@ -512,7 +512,8 @@ function App() {
         three_to_six_months: "3_to_6_months",
         more_than_six_months: "more_than_6_months"
       };
-      const effectiveJobType = filters.payment_type || (filters.project_duration ? "hourly" : (filters.min_budget || filters.max_budget) ? "fixed" : null);\n      const hourly = effectiveJobType === "hourly";
+      const effectiveJobType = filters.payment_type || (filters.project_duration ? "hourly" : (filters.min_budget || filters.max_budget) ? "fixed" : null);
+      const hourly = effectiveJobType === "hourly";
       const verified = filters.client_payment_verified === "true" ? true : null;
       const created = await apiRequest("/api/v1/agent-jobs", {
         method: "POST",
