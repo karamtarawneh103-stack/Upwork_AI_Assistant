@@ -92,7 +92,8 @@ function formatProposalCount(value) {
   const match = raw.match(/\d+/);
   if (!match) return raw;
   const number = Number(match[0]);
-  return raw.includes("+") ? `${number.toLocaleString("ar")}+ عرض` : `${raw.replace(/\d+/, number.toLocaleString("ar"))} عرضاً`;
+  const localized = raw.replace(/\d+/g, (digits) => Number(digits).toLocaleString("ar"));
+  return localized.includes("+") ? `${localized} عرض` : `${localized} عرضاً`;
 }
 function getStableJobId(item) {
   return String(item?.id || item?.job_id || item?.external_job_id || item?.url || item?.job_url || item?.link || "");
@@ -965,7 +966,6 @@ function App() {
             local: "الفرص المدخلة يدوياً"
           })[activePage]}</h1></div>
           <div className="topbar-actions">
-            <span className={`server-status-dot ${health}`} title={health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"} aria-label={health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"}></span>
             <button type="button" className="gemini-icon-button" onClick={testGeminiProvider} disabled={!session?.access_token || geminiTestBusy} title={geminiTestBusy ? "جارٍ اختبار Gemini" : "اختبار Gemini"} aria-label="اختبار Gemini">✦</button>
           </div>
         </header>
@@ -1123,7 +1123,7 @@ function App() {
             </div>
           </div>
           <form className="agent-search-toolbar" onSubmit={createAgentSearch}>
-            <span className={`agent-device-dot ${selectedAgentDeviceId ? "selected" : ""}`} title={selectedAgentDeviceId ? "تم اختيار جهاز" : "اختر جهازاً"}></span>
+            <span className={`agent-device-dot ${health === "ok" && selectedAgentDeviceId ? "online" : health === "checking" ? "checking" : "offline"}`} title={health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"} aria-label={health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"}></span>
             <select aria-label="جهاز Windows المتصل" value={selectedAgentDeviceId} onChange={(event) => setSelectedAgentDeviceId(event.target.value)}>
               <option value="">اختر جهاز Windows مسجلاً</option>
               {agentDevices.filter((device) => !device.revoked_at).map((device) =>
