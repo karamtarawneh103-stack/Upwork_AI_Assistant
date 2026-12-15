@@ -224,7 +224,7 @@ class CodexMCPAdapter:
             proc = subprocess.Popen(
                 [self.executable, "exec", "--json", "--ephemeral", "--ignore-user-config",
                  "--sandbox", "read-only", "--skip-git-repo-check", "-C", self.cwd, prompt],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 encoding="utf-8", errors="replace", cwd=self.cwd)
             stdout, stderr, cancelled, timed_out = _communicate_cancellable(
                 proc, started + self.timeout, cancel_event)
