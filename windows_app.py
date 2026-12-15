@@ -21,7 +21,7 @@ from tkinter import messagebox, ttk
 import httpx
 
 from mcp_adapter import CodexMCPAdapter
-from job_search import JobReadError, decode_mcp_response, normalize_upwork_job
+from job_search import JobReadError, decode_mcp_response, enrich_search_payload_with_full_descriptions
 from codex_runtime import resolve_codex_executable
 
 APP_NAME = "Upwork AI Assistant"
@@ -31,77 +31,6 @@ SUPABASE_URL = "https://vwuzyxwmgrfwrdrwmirn.supabase.co"
 SUPABASE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_lhGPUo9uBXmp3X1aak8mqg_MsGhjMkz")
 API_URL = "https://upwork-ai-assistant-api-pvoy.onrender.com"
 URL_RE = re.compile(r"https?://[^\s\])<>]+")
-
-
-def _extract_marketplace_description(payload: object) -> str:
-    """Return the original description field from an Upwork detail response."""
-    if not isinstance(payload, dict):
-        return ""
-    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
-    posting = data.get("marketplaceJobPosting") if isinstance(data, dict) else None
-    if not isinstance(posting, dict):
-        posting = payload.get("marketplaceJobPosting")
-    content = posting.get("content") if isinstance(posting, dict) else None
-    description = content.get("description") if isinstance(content, dict) else None
-    return description if isinstance(description, str) else ""
-
-
-def _enrich_search_descriptions(adapter: CodexMCPAdapter, payload: object) -> object:
-    """Fetch each missing full description from Upwork before saving search rows."""
-    if isinstance(payload, list):
-        rows = payload
-        parent = None
-        rows_key = None
-    elif isinstance(payload, dict):
-        rows_key = next((key for key in ("jobs", "results", "items")
-                         if isinstance(payload.get(key), list)), None)
-        if rows_key is None:
-            return payload
-        rows = payload[rows_key]
-        parent = payload
-    else:
-        return payload
-
-    errors = []
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        job_id = row.get("id") or row.get("job_id") or row.get("upwork_job_id")
-        if not job_id:
-            row["description_fetch_error"] = "Upwork search result did not include a job ID."
-            continue
-        try:
-            try:
-                current = normalize_upwork_job(row)
-                if current.get("description_status") == "full" and current.get("description_clean"):
-                    continue
-            except JobReadError:
-                pass
-            detail = adapter.call("find_jobs", {
-                "action": "get",
-                "params": {"id": str(job_id)},
-            })
-            if not detail.ok:
-                raise RuntimeError(detail.error or "Upwork detail lookup failed.")
-            detail_payload = decode_mcp_response(detail.text)
-            normalized = normalize_upwork_job(detail_payload)
-            original = _extract_marketplace_description(detail_payload)
-            if normalized.get("description_status") != "full" or not original:
-                raise RuntimeError("Upwork did not return a complete original job description.")
-            row.update({
-                "description": original,
-                "full_description": original,
-                "description_clean": normalized["description_clean"],
-                "description_status": "full",
-            })
-        except Exception as exc:
-            reason = str(exc)[:700]
-            row["description_fetch_error"] = reason
-            errors.append({"job_id": str(job_id), "reason": reason})
-
-    if errors and isinstance(parent, dict):
-        parent["detail_fetch_errors"] = errors
-    return rows if parent is None else parent
 
 
 class AssistantSetup(tk.Tk):
@@ -374,7 +303,7 @@ class AssistantSetup(tk.Tk):
                             + str(exc)
                         ) from exc
                     if tool == "find_jobs" and arguments.get("action") in {"search", "smart_search"}:
-                        data = _enrich_search_descriptions(adapter, data)
+                        data = enrich_search_payload_with_full_descriptions(data, adapter)
                     result_payload = {"results": data} if isinstance(data, list) else (
                         data if isinstance(data, dict) else {"data": data}
                     )
