@@ -31,25 +31,6 @@ function readLocalSearches() {
   }
 }
 
-function parseJsonFromText(value) {
-  if (typeof value !== "string") return null;
-  const start = value.indexOf("{");
-  const end = value.lastIndexOf("}");
-  if (start < 0 || end < start) return null;
-  try { return JSON.parse(value.slice(start, end + 1)); } catch { return null; }
-}
-function parseAgentSearchResult(job) {
-  const root = job?.result_payload;
-  const candidates = [root?.results, root, root?.data, root?.results?.data];
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    const parsed = typeof candidate === "string" ? parseJsonFromText(candidate)
-      : candidate?.raw_text ? parseJsonFromText(candidate.raw_text) : candidate;
-    if (parsed && Array.isArray(parsed.jobs)) return parsed;
-    if (parsed?.data && Array.isArray(parsed.data.jobs)) return parsed.data;
-  }
-  return null;
-}
 function displayJobValue(value) {
   if (typeof value === "string" || typeof value === "number") return String(value);
   if (Array.isArray(value)) return value.map(displayJobValue).filter(Boolean).join("، ");
@@ -612,7 +593,7 @@ device loading      if (profileRow) setProfile({
     if (!description.trim()) {
       setOpportunityAnalysis((current) => ({
         ...current,
-        [key]: "الوصف الكامل غير محفوظ لهذه الوظيفة؛ لم نرسل مقتطف البحث إلى Gemini. افتح الوظيفة من رابط Upwork، ثم شغّل مزامنة التفاصيل من جهاز Windows المتصل وأعد المحاولة."
+        [key]: "الوصف الكامل غير محفوظ لهذه الوظيفة؛ لم نرسل مقتطف البحث إلى Gemini. يمكن إعادة المحاولة بعد تفعيل مصدر Upwork السحابي المعتمد."
       }));
       setWorkspaceMessage("تعذر التحليل لأن مصدر الوظائف لم يوفّر الوصف الكامل. لم يتم استخدام مقتطف أو بيانات تخمينية.");
       return;
@@ -1059,7 +1040,7 @@ device loading      if (profileRow) setProfile({
 
         <section className="workspace-section saved-opportunities" id="saved-opportunities">
           <div className="section-heading">
-            <div><h2>سجل قرارات الوظائف</h2><p>هذه القرارات محفوظة في قاعدة بيانات حسابك، ولا تعتمد على بقاء Windows Agent متصلاً أو على سجل البحث المؤقت.</p></div>
+            <div><h2>سجل قرارات الوظائف</h2><p>هذه القرارات محفوظة في قاعدة بيانات حسابك بصورة مستقلة عن اتصال مصدر الوظائف.</p></div>
             <span className="source-tag">{savedOpportunities.length + ignoredOpportunities.length} قرار محفوظ</span>
           </div>
           {decisionsLoading && <p className="empty-saved">جارٍ تحميل قراراتك المحفوظة من قاعدة البيانات...</p>}
@@ -1097,7 +1078,7 @@ device loading      if (profileRow) setProfile({
           </div>
           <div className="profile-sync-notice">
             <strong>حالة الاتصال بـ Upwork: غير مفعّل للكتابة</strong>
-            <p>يمكنك تجهيز التعديلات وحفظها هنا. لم يتم ربط صلاحية رسمية تسمح للتطبيق بتعديل ملف Upwork أو نشر المرفقات؛ لذلك لا نعرض هذه المسودات على أنها منشورة. اتصال Windows الحالي للقراءة فقط.</p>
+            <p>يمكنك تجهيز التعديلات وحفظها هنا. لم يتم ربط صلاحية رسمية تسمح للتطبيق بتعديل ملف Upwork أو نشر المرفقات؛ لذلك لا نعرض هذه المسودات على أنها منشورة. لا يوجد حالياً اتصال رسمي معتمد يسمح للتطبيق بتعديل حساب Upwork أو نشر المرفقات.</p>
           </div>
           <form className="auth-form profile-manager-form" onSubmit={saveProfile}>
             <h3>بيانات ملف Upwork</h3>
@@ -1229,12 +1210,6 @@ device loading      if (profileRow) setProfile({
               <button type="button" className="secondary-button" onClick={() => setJobFilters({ published_within_hours: "", proposals_max: "", client_verified: "", min_client_rating: "", budget_type: "", min_budget: "", interested_only: false, include_ignored: false, preset: "large_projects", sort_by: "budget" })}>💰 مشاريع كبيرة</button>
               <button type="button" className="text-button" onClick={() => setJobFilters({ published_within_hours: "", proposals_max: "", client_verified: "", min_client_rating: "", budget_type: "", min_budget: "", interested_only: false, include_ignored: false, preset: "", sort_by: "newest" })}>إعادة ضبط الفلاتر</button>
             </div>
-          </div>
-          <div className="agent-feed-status" aria-live="polite">
-            <span className={`feed-status-dot ${opportunitySourceConnected ? "online" : "offline"}`}></span>
-            <strong>الوظائف المحفوظة</strong>
-            <span>{sourceMessage}</span>
-            <span className="feed-count">{unifiedAgentJobs.length.toLocaleString("ar")} وظيفة محفوظة</span>
           </div>
           <div className="agent-job-history">
             {unifiedAgentJobs.length > 0 && <div className="agent-job-cards">
