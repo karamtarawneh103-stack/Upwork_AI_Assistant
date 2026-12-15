@@ -11,6 +11,7 @@ import json
 import os
 import platform
 import sys
+from urllib.parse import quote
 import time
 from pathlib import Path
 from typing import Any
@@ -284,8 +285,11 @@ def enrich_search_results_with_details(
         return result_payload
 
     try:
+        job_ids_query = quote(",".join(item[1] for item in candidates), safe=",")
         saved_rows = api_request(
-            client, "GET", "/api/v1/upwork-jobs?include_ignored=true&page_size=100", token
+            client, "GET",
+            f"/api/v1/upwork-jobs?include_ignored=true&page_size=100&upwork_job_ids={job_ids_query}",
+            token,
         )
         if not isinstance(saved_rows, list):
             raise AgentError("The local jobs database returned an unexpected response.")
