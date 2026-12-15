@@ -60,6 +60,15 @@ $$;
 -- Authenticated clients may read their own rows and update only user-owned fields.
 -- Source-owned fields are writable only through the narrowly-scoped SECURITY DEFINER RPC.
 revoke insert, update on table public.upwork_jobs from public, anon, authenticated;
+-- Also clear any pre-existing column-level grants if this migration is reapplied
+-- to a table that was created before the current privilege policy.
+revoke update (
+    id, user_id, upwork_job_id, title, description_clean, description_status,
+    published_at, fetched_at, budget_type, budget_min, budget_max,
+    proposals_min, proposals_max, proposals_label, last_synced_at,
+    client_verified, client_rating, client_reviews_count, client_country,
+    opportunity_score, source_payload, created_at, updated_at
+) on public.upwork_jobs from public, anon, authenticated;
 grant select on public.upwork_jobs to authenticated;
 grant update (
     user_status, notes, ai_analysis, ai_score, proposal_drafts, is_archived
