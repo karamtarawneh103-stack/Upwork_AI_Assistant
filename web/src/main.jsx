@@ -1116,22 +1116,34 @@ function App() {
                       const client = item.client || {};
                       const skills = displayJobValue(item.skills);
                       const budget = displayJobValue(item.budget);
-                      return <article className="agent-job-card" key={item.id || item.job_id || url || index}>
-                        <div className="agent-job-card-top">
-                          <strong>{url ? <a href={url} target="_blank" rel="noreferrer">{item.title || "وظيفة على Upwork"}</a> : (item.title || "وظيفة على Upwork")}</strong>
-                          {budget && <span className="job-budget">{budget}</span>}
-                        </div>
-                        <div className="agent-job-meta">
-                          {item.experience_level && <span>الخبرة: {displayJobValue(item.experience_level)}</span>}
-                          {item.duration && <span>المدة: {displayJobValue(item.duration)}</span>}
-                          {item.engagement && <span>الالتزام: {displayJobValue(item.engagement)}</span>}
-                          {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
-                          {client.verification_status && <span>توثيق العميل: {displayJobValue(client.verification_status)}</span>}
-                          {item.published_date && <span>النشر: {displayJobValue(item.published_date)}</span>}
-                          {item.proposals_tier && <span>العروض: {displayJobValue(item.proposals_tier)}</span>}
-                        </div>
-                        {skills && <p className="agent-job-skills"><b>المهارات:</b> {skills}</p>}
-                        {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل كما منحه المستقلون بعد العمل معه: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
+                      const description = getJobDescription(item);
+                      const posted = displayJobValue(item.published_date || item.posted_at || item.created_at || item.created_on);
+                      const proposals = displayJobValue(item.proposals_tier || item.proposals || item.proposal_count);
+                      return <details className="agent-job-card agent-job-details" key={item.id || item.job_id || url || index}>
+                        <summary className="agent-job-summary">
+                          <span className="agent-job-summary-main">
+                            <strong>{item.title || "وظيفة على Upwork"}</strong>
+                            <span className="agent-job-summary-meta">
+                              {posted && <span>نُشرت: {posted}</span>}
+                              {proposals && <span>العروض: {proposals}</span>}
+                              {budget && <span className="job-budget">{budget}</span>}
+                            </span>
+                          </span>
+                          <span className="agent-job-expand-hint"><span className="when-closed">عرض التفاصيل</span><span className="when-open">إخفاء التفاصيل</span><span className="agent-job-chevron">⌄</span></span>
+                        </summary>
+                        <div className="agent-job-expanded">
+                          <div className="agent-job-meta">
+                            {item.experience_level && <span>الخبرة: {displayJobValue(item.experience_level)}</span>}
+                            {item.duration && <span>المدة: {displayJobValue(item.duration)}</span>}
+                            {item.engagement && <span>الالتزام: {displayJobValue(item.engagement)}</span>}
+                            {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
+                            {client.verification_status && <span>توثيق العميل: {displayJobValue(client.verification_status)}</span>}
+                          </div>
+                          {description && <section className="agent-job-description"><h4>وصف الوظيفة الأصلي</h4><p>{description}</p></section>}
+                          {!description && <p className="agent-job-description-missing">لم يرد وصف الوظيفة ضمن بيانات المصدر لهذه النتيجة.</p>}
+                          {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
+                          {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل كما منحه المستقلون بعد العمل معه: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
+                          {url && <a className="agent-job-link" href={url} target="_blank" rel="noreferrer">فتح الوظيفة على Upwork ↗</a>}
                         <div className="form-actions live-job-actions">
                           <button type="button" className="secondary-button" onClick={() => analyzeOpportunity(item, `live:${job.id}:${item.id || item.job_id || index}`)} disabled={!session || !!opportunityBusy[`live:${job.id}:${item.id || item.job_id || index}`]}>{opportunityBusy[`live:${job.id}:${item.id || item.job_id || index}`] ? "جارٍ التحليل بواسطة Gemini..." : "تحليل الوظيفة بواسطة Gemini"}</button>
                           <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "interested")} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم بهذه الوظيفة" : "مهتم بهذه الوظيفة"}</button>
@@ -1141,8 +1153,8 @@ function App() {
                         {decision === "interested" && <p className="decision-feedback">محفوظة في قائمة الوظائف المهتم بها.</p>}
                         {decision === "ignored" && <p className="decision-feedback muted">محفوظة في قائمة الوظائف المتجاهلة. يمكنك تغيير القرار.</p>}
                         {opportunityAnalysis[`live:${job.id}:${item.id || item.job_id || index}`] && <div className="status-card"><p>{opportunityAnalysis[`live:${job.id}:${item.id || item.job_id || index}`]}</p></div>}
-                        {url && <a className="agent-job-link" href={url} target="_blank" rel="noreferrer">فتح الوظيفة على Upwork ↗</a>}
-                      </article>;
+                        </div>
+                      </details>;
                     })}
                   </div>
                 </>}
