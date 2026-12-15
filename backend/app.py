@@ -749,6 +749,25 @@ def ai_analyze_opportunity(
     return {"analysis_ar": result, "generated_for_user": claims["sub"]}
 
 
+@app.post("/api/v1/ai/provider-test")
+def ai_provider_test(
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, str]:
+    """Perform one minimal, authenticated Gemini connectivity check."""
+    result = generate_text(
+        system_instruction="This is a provider connectivity diagnostic. Reply with exactly: GEMINI_OK",
+        user_input="Reply with exactly: GEMINI_OK",
+        max_output_tokens=16,
+    )
+    if result.strip() != "GEMINI_OK":
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "ai_provider_unexpected_test_response", "message": "Gemini responded, but the diagnostic response did not match the expected confirmation."},
+        )
+    return {"status": "ok", "provider": "Gemini", "response": result.strip()}
+
+
 @app.post("/api/v1/ai/draft-proposal")
 def ai_draft_proposal(
     payload: ProposalAIRequest,
