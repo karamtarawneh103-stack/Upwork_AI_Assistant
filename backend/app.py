@@ -238,9 +238,21 @@ class AgentSyncFinish(BaseModel):
 class AgentJobSearchRequest(BaseModel):
     device_id: str
     query: str | None = Field(default=None, max_length=250)
-    skills: list[str] = Field(default_factory=list, max_length=10)
+    skills: list[str] = Field(default_factory=list, max_length=5)
     job_type: str | None = Field(default=None, pattern="^(hourly|fixed)$")
     experience_level: str | None = Field(default=None, pattern="^(entry_level|intermediate|expert)$")
+    budget_min: float | None = Field(default=None, gt=0)
+    budget_max: float | None = Field(default=None, gt=0)
+    rate_min: float | None = Field(default=None, gt=0)
+    rate_max: float | None = Field(default=None, gt=0)
+    duration: str | None = Field(default=None, pattern="^(less_than_1_month|1_to_3_months|3_to_6_months|more_than_6_months)$")
+    workload: str | None = Field(default=None, pattern="^(full_time|part_time|as_needed)$")
+    location: str | None = Field(default=None, max_length=100)
+    verified_payment_only: bool | None = None
+    proposals_max: int | None = Field(default=None, ge=0)
+    days_posted: int | None = Field(default=None, ge=1, le=365)
+    sort: str | None = Field(default=None, pattern="^(recency|relevance|client_total_charge|client_rating)$")
+    include_full_details: bool = True
     mode: str = Field(default="best_match", pattern="^(best_match|most_recent)$")
     cursor: str | None = Field(default=None, max_length=2000)
 
@@ -341,28 +353,37 @@ def create_agent_job(
             status_code=404,
             detail={"code": "agent_device_not_found", "message": "No active device with this ID belongs to the signed-in user."},
         )
-    params: dict[str, Any] = {"limit": 10}
+    params: dict[str, Any] = {"limit": 10, "include_full_details": payload.include_full_details}
     if payload.query and payload.query.strip():
         params["query"] = payload.query.strip()
     if payload.skills:
-        params["skills"] = [skill.strip() for skill in payload.skills if skill.strip()][:10]
-    if payload.job_type:
-        params["job_type"] = payload.job_type
-    if payload.experience_level:
-        params["experience_level"] = payload.experience_level
+        params["skills"] = [skill.strip() for skill in payload.skills if skill.strip()][:5]
+    for key in ("job_type", "experience_level", "budget_min", "budget_max", "rate_min", "rate_max",
+                "duration", "workload", "location", "verified_payment_only", "proposals_max", "sort"):
+        value = getattr(payload, key)
+        if value is not None and value != "":
+            params[key] = value
     if payload.cursor:
         params["cursor"] = payload.cursor
-    has_filters = any(key in params for key in ("query", "skills", "job_type", "experience_level"))
-    smart_params = {"limit": 10, "mode": payload.mode}
-    if payload.cursor:
-        smart_params["cursor"] = payload.cursor
-    request_payload = {
-        "tool": "find_jobs",
-        "arguments": {
-            "action": "search" if has_filters else "smart_search",
-            "params": params if has_filters else smart_params,
-        },
-    }
+    if payload.budget_min is not None and payload.budget_max is not None and payload.budget_min > payload.budget_max:
+        raise HTTPException(status_code=422, detail="budget_min cannot exceed budget_max")
+    if payload.rate_min is not None and payload.rate_max is not None and payload.rate_min > payload.rate_max:
+        raise HTTPException(status_code=422, detail="rate_min cannot exceed rate_max")
+
+    # Upwork's marketplace search cannot apply a date window. Its personalized
+    # most-recent feed can; use it only when no free-text query was supplied.
+    use_smart_recent = bool(payload.days_posted and not (payload.query and payload.query.strip()))
+    if use_smart_recent:
+        smart_params: dict[str, Any] = {"limit": 10, "mode": "most_recent", "days_posted": payload.days_posted}
+        for key in ("job_type", "experience_level", "rate_min", "rate_max", "duration", "workload",
+                    "location", "verified_payment_only", "cursor"):
+            value = getattr(payload, key)
+            if value is not None and value != "":
+                smart_params[key] = value
+        request_arguments = {"action": "smart_search", "params": smart_params}
+    else:
+        request_arguments = {"action": "search", "params": params}
+    request_payload = {"tool": "find_jobs", "arguments": request_arguments}
     return _supabase_rest_request(
         "POST", "agent_jobs", token,
         params={"select": "id,device_id,job_type,status,request_payload,created_at"},
