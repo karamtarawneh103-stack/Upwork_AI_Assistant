@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Any
 
@@ -15,6 +16,7 @@ from jwt import PyJWKClient
 from jwt.exceptions import InvalidTokenError
 
 from backend.ai_service import generate_text
+from job_search import JobReadError, normalize_upwork_jobs
 
 app = FastAPI(
     title="Upwork AI Assistant API",
@@ -263,6 +265,20 @@ class AgentJobFinish(BaseModel):
     error_message: str | None = Field(default=None, max_length=1000)
 
 
+class AgentJobDetailsRequest(BaseModel):
+    device_id: str
+    job_id: str = Field(min_length=1, max_length=300)
+
+
+class UpworkJobUserUpdate(BaseModel):
+    user_status: str | None = Field(default=None, pattern="^(new|interested|ignored|applied)$")
+    notes: str | None = Field(default=None, max_length=10000)
+    ai_analysis: dict[str, Any] | None = None
+    ai_score: float | None = Field(default=None, ge=0, le=100)
+    proposal_drafts: list[dict[str, Any]] | None = None
+    is_archived: bool | None = None
+
+
 @app.get("/api/v1/agent-devices")
 def list_agent_devices(
     token: str = Depends(_access_token),
@@ -400,6 +416,32 @@ def create_agent_job(
     )
 
 
+@app.post("/api/v1/agent-jobs/details", status_code=201)
+def create_agent_job_details(
+    payload: AgentJobDetailsRequest,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Queue one explicit read-only Upwork get request; never runs on page load."""
+    devices = _supabase_rest_request(
+        "GET", "agent_devices", token,
+        params={"select": "id", "id": f"eq.{payload.device_id}",
+                "user_id": f"eq.{claims['sub']}", "revoked_at": "is.null", "limit": "1"},
+    )
+    if not devices:
+        raise HTTPException(status_code=404, detail={"code": "agent_device_not_found",
+            "message": "No active device with this ID belongs to the signed-in user."})
+    return _supabase_rest_request(
+        "POST", "agent_jobs", token,
+        params={"select": "id,device_id,job_type,status,request_payload,created_at"},
+        json_body={"user_id": claims["sub"], "device_id": payload.device_id,
+                   "job_type": "upwork_job_details", "status": "pending",
+                   "request_payload": {"tool": "find_jobs",
+                       "arguments": {"action": "get", "params": {"id": payload.job_id.strip()}}}},
+        prefer="return=representation",
+    )
+
+
 @app.get("/api/v1/agent-jobs")
 def list_agent_jobs(
     token: str = Depends(_access_token),
@@ -475,7 +517,30 @@ def finish_agent_job(
             status_code=404,
             detail={"code": "agent_job_not_found", "message": "No running job with this ID belongs to the signed-in user."},
         )
-    return result
+    sync_result: dict[str, Any] = {"saved_count": 0}
+    if payload.status == "completed":
+        queued = _supabase_rest_request(
+            "GET", "agent_jobs", token,
+            params={"select": "request_payload", "id": f"eq.{job_id}",
+                    "user_id": f"eq.{claims['sub']}", "limit": "1"},
+        )
+        request_payload = queued[0].get("request_payload", {}) if queued else {}
+        try:
+            normalized = normalize_upwork_jobs(payload.result_payload)
+            if normalized:
+                saved = _supabase_rest_request(
+                    "POST", "rpc/safe_upsert_upwork_jobs", token,
+                    json_body={"p_jobs": normalized},
+                    prefer="return=representation",
+                )
+                sync_result["saved_count"] = len(saved) if isinstance(saved, list) else 0
+        except JobReadError as exc:
+            sync_result["sync_warning"] = str(exc)
+        except HTTPException as exc:
+            # Keep the MCP result available in the job history; surface the DB failure
+            # separately so the user can retry the manual sync without losing the result.
+            sync_result["sync_warning"] = str(exc.detail)
+    return {"job": result, "database_sync": sync_result}
 
 
 @app.post("/api/v1/agent-sync-runs", status_code=201)
@@ -988,6 +1053,74 @@ def update_proposal(
         "status": "not.eq.submitted",
         "select": "id,title,cover_letter_en,cover_letter_ar,status,approved_at,updated_at",
     }, json_body=updates, prefer="return=representation")
+
+
+@app.get("/api/v1/upwork-jobs")
+def list_upwork_jobs(
+    published_within_hours: int | None = Query(default=None, ge=1, le=168),
+    proposals_max: int | None = Query(default=None, ge=0),
+    client_verified: bool | None = None,
+    min_client_rating: float | None = Query(default=None, ge=0, le=5),
+    budget_type: str | None = Query(default=None, pattern="^(hourly|fixed)$"),
+    min_budget: float | None = Query(default=None, ge=0),
+    interested_only: bool = False,
+    include_ignored: bool = False,
+    sort_by: str = Query(default="newest", pattern="^(newest|proposals|budget|score)$"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Read this user's locally stored Upwork jobs only; never calls Upwork."""
+    params: dict[str, str] = {
+        "select": "*", "user_id": f"eq.{claims['sub']}",
+        "is_archived": "eq.false", "limit": str(page_size),
+        "offset": str((page - 1) * page_size),
+    }
+    if published_within_hours is not None:
+        since = datetime.now(timezone.utc) - timedelta(hours=published_within_hours)
+        params["published_at"] = f"gte.{since.isoformat()}"
+    if proposals_max is not None:
+        params["proposals_min"] = f"lte.{proposals_max}"
+    if client_verified is not None:
+        params["client_verified"] = f"eq.{str(client_verified).lower()}"
+    if min_client_rating is not None:
+        params["client_rating"] = f"gte.{min_client_rating}"
+    if budget_type:
+        params["budget_type"] = f"eq.{budget_type}"
+    if min_budget is not None:
+        params["budget_min"] = f"gte.{min_budget}"
+    if interested_only:
+        params["user_status"] = "eq.interested"
+    elif not include_ignored:
+        params["user_status"] = "neq.ignored"
+    order = {
+        "newest": "published_at.desc.nullslast",
+        "proposals": "proposals_min.asc.nullslast",
+        "budget": "budget_max.desc.nullslast",
+        "score": "opportunity_score.desc.nullslast",
+    }[sort_by]
+    params["order"] = order
+    return _supabase_rest_request("GET", "upwork_jobs", token, params=params)
+
+
+@app.patch("/api/v1/upwork-jobs/{upwork_job_id}")
+def update_upwork_job_user_fields(
+    upwork_job_id: str,
+    payload: UpworkJobUserUpdate,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Update only fields explicitly owned by the signed-in user."""
+    updates = payload.dict(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="No user-owned fields were supplied.")
+    return _supabase_rest_request(
+        "PATCH", "upwork_jobs", token,
+        params={"upwork_job_id": f"eq.{upwork_job_id}", "user_id": f"eq.{claims['sub']}",
+                "select": "*"},
+        json_body=updates, prefer="return=representation",
+    )
 
 
 class LocalOpportunityInput(BaseModel):
