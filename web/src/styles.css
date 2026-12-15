@@ -433,3 +433,6 @@ body{font-size:15px;line-height:1.75;color:#17263b}
 .agent-job-description-missing p{margin:0}
 @media(max-width:900px){.job-db-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.job-db-filter-grid{grid-template-columns:1fr}.upwork-db-filter-heading{align-items:flex-start;flex-direction:column}.saved-presets{align-items:stretch}.saved-presets button{width:100%}}
+
+.last-upwork-sync{display:inline-flex;align-items:center;color:#728097;font-size:11px;white-space:nowrap}
+@media(max-width:700px){.last-upwork-sync{white-space:normal;max-width:100%}}
