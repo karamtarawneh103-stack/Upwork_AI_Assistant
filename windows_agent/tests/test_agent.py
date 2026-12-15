@@ -110,6 +110,8 @@ class WindowsAgentTests(unittest.TestCase):
                 {"results": [{"id": "123", "title": "Saved job", "description_snippet": "preview"}]},
             )
         self.assertEqual(adapter.calls, [])
+        self.assertEqual(result["results"][0]["description"], "Already saved full text")
+        self.assertEqual(result["results"][0]["description_status"], "full")
         self.assertNotIn("detail_fetch_errors", result)
 
     def test_one_detail_failure_does_not_stop_remaining_jobs(self):
