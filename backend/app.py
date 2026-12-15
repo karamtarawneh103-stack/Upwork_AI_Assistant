@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Any
@@ -1069,6 +1070,7 @@ def list_upwork_jobs(
     sort_by: str = Query(default="newest", pattern="^(newest|proposals|budget|score)$"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
+    upwork_job_ids: str | None = Query(default=None, max_length=2000),
     token: str = Depends(_access_token),
     claims: dict[str, Any] = Depends(get_current_user),
 ) -> Any:
@@ -1078,6 +1080,13 @@ def list_upwork_jobs(
         "is_archived": "eq.false", "limit": str(page_size),
         "offset": str((page - 1) * page_size),
     }
+    if upwork_job_ids:
+        requested_ids = [value.strip() for value in upwork_job_ids.split(",") if value.strip()]
+        if not requested_ids or len(requested_ids) > 50 or any(
+            not re.fullmatch(r"[A-Za-z0-9_~.-]{1,128}", value) for value in requested_ids
+        ):
+            raise HTTPException(status_code=422, detail="upwork_job_ids contains an invalid job ID list.")
+        params["upwork_job_id"] = "in.(" + ",".join(dict.fromkeys(requested_ids)) + ")"
     if published_within_hours is not None:
         since = datetime.now(timezone.utc) - timedelta(hours=published_within_hours)
         params["published_at"] = f"gte.{since.isoformat()}"
