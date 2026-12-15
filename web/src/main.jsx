@@ -55,11 +55,15 @@ function displayJobValue(value) {
   return "";
 }
 function getJobDescription(item) {
+  // Only accept fields that represent the source's full description.
+  // Summaries/snippets are deliberately excluded so they are never mislabeled as original.
   const candidates = [
-    item?.description, item?.description_text, item?.summary, item?.description_snippet,
-    item?.original_payload?.description, item?.original_payload?.description_text,
-    item?.original_payload?.description_snippet, item?.details?.description,
-    item?.job?.description, item?.data?.marketplaceJobPosting?.content?.description
+    item?.full_description, item?.description, item?.description_text,
+    item?.original_payload?.full_description, item?.original_payload?.description,
+    item?.original_payload?.description_text,
+    item?.details?.full_description, item?.details?.description,
+    item?.job?.full_description, item?.job?.description,
+    item?.data?.marketplaceJobPosting?.content?.description
   ];
   const raw = candidates.find((value) => typeof value === "string" && value.trim()) || "";
   return sanitizeJobText(raw);
@@ -1188,7 +1192,7 @@ function App() {
                       {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
                     </div>
                     {description && <section className="agent-job-description"><h4>وصف الوظيفة الأصلي</h4><p>{description}</p></section>}
-                    {!description && <p className="agent-job-description-missing">لم يرد وصف الوظيفة ضمن بيانات المصدر لهذه النتيجة.</p>}
+                    {!description && <p className="agent-job-description-missing">لم يرسل مصدر Upwork الوصف الكامل لهذه الوظيفة. لم نعرض مقتطفاً أو ملخصاً على أنه الوصف الأصلي.</p>}
                     {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
                     {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
                     <div className="form-actions live-job-actions">
