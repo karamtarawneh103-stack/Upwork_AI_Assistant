@@ -157,7 +157,14 @@ def resolve_freelancer_account(response_text: str) -> tuple[str, str]:
             roles = value.get("roles")
             role_values = [str(item).casefold() for item in roles] if isinstance(roles, list) else []
             role_text = str(role or "").casefold()
-            if org_uid and (role_text == "freelancer" or "freelancer" in role_values):
+            role_label = str(value.get("role_label") or value.get("roleLabel") or "").casefold()
+            is_freelancer = (
+                role_text in {"freelancer", "talent"}
+                or role_label == "freelancer"
+                or "freelancer" in role_values
+                or "talent" in role_values
+            )
+            if org_uid and is_freelancer:
                 candidates.append((str(org_uid), "freelancer"))
             for nested in value.values():
                 visit(nested)
