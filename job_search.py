@@ -221,7 +221,9 @@ def _number(value: Any) -> float | None:
 
 
 def _proposal_range(job: dict[str, Any]) -> tuple[int | None, int | None, str | None]:
-    exact = _number(_first_value(job, ("proposal_count", "proposals_count", "proposalsCount", "proposals")))
+    exact_raw = _first_value(job, ("proposal_count", "proposals_count", "proposalsCount", "proposals"))
+    exact = _number(exact_raw) if isinstance(exact_raw, (int, float)) or (
+        isinstance(exact_raw, str) and re.fullmatch(r"\\s*\\d+\\s*", exact_raw)) else None
     tier = _first_value(job, ("proposals_tier", "proposals_label", "proposal_range"))
     if exact is not None:
         count = max(0, int(exact))
@@ -283,7 +285,7 @@ def normalize_upwork_job(job: dict[str, Any], fetched_at: str | None = None) -> 
     client_verified_raw = _first_value(client, ("payment_verified", "is_payment_verified", "verified"))
     verification = str(_first_value(client, ("verification_status", "payment_verification_status")) or "").casefold()
     client_verified = client_verified_raw if isinstance(client_verified_raw, bool) else (
-        True if "verified" in verification else False if "unverified" in verification else None)
+        False if "unverified" in verification else True if "verified" in verification else None)
     proposals_min, proposals_max, proposals_label = _proposal_range(job)
     budget_type_raw = str(_first_value(job, ("budget_type", "job_type", "type")) or "").casefold()
     budget_type = "hourly" if "hour" in budget_type_raw else "fixed" if "fixed" in budget_type_raw else None
