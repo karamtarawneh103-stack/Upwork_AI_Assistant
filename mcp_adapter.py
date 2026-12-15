@@ -161,14 +161,20 @@ class CodexMCPAdapter:
                 return AdapterResult(False, text=final, error=(stderr or final or
                                         "Codex CLI returned a non-zero exit status.")[-3000:],
                                      elapsed_seconds=elapsed)
-            if not final:
-                diagnostics = self._jsonl_diagnostics(stdout)
-                stderr_summary = self._safe_diagnostic(stderr)
-                detail = "Codex CLI returned no final response. " + diagnostics
-                if stderr_summary:
-                    detail += " stderr: " + stderr_summary
-                return AdapterResult(False, error=detail[:3000], elapsed_seconds=elapsed)
-            return AdapterResult(True, text=final, elapsed_seconds=elapsed)
+            try:
+                raw_tool_result = self._last_mcp_tool_result(stdout, tool)
+            except ValueError as exc:
+                return AdapterResult(False, error=str(exc), elapsed_seconds=elapsed)
+            if raw_tool_result:
+                return AdapterResult(True, text=raw_tool_result, elapsed_seconds=elapsed)
+            diagnostics = self._jsonl_diagnostics(stdout)
+            stderr_summary = self._safe_diagnostic(stderr)
+            detail = f"Codex CLI did not emit the requested MCP tool result for {tool}. " + diagnostics
+            if stderr_summary:
+                detail += " stderr: " + stderr_summary
+            if final:
+                detail += " Assistant prose was deliberately not accepted as tool data."
+            return AdapterResult(False, error=detail[:3000], elapsed_seconds=elapsed)
         except OSError as exc:
             if proc and proc.poll() is None:
                 proc.kill()
@@ -215,6 +221,37 @@ class CodexMCPAdapter:
                 proc.communicate()
             return AdapterResult(False, error=f"Could not run Codex CLI: {exc}",
                                  elapsed_seconds=time.monotonic() - started)
+
+    @staticmethod
+    def _last_mcp_tool_result(jsonl: str, tool: str) -> str:
+        """Extract the exact requested MCP result from Codex JSONL, never its prose summary."""
+        suffixes = (f"__{tool}", f".{tool}")
+        matched: list[dict[str, Any]] = []
+        failed: list[str] = []
+        for line in jsonl.splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict) or event.get("type") != "item.completed":
+                continue
+            item = event.get("item")
+            if not isinstance(item, dict) or item.get("type") != "mcp_tool_call":
+                continue
+            tool_name = str(item.get("tool") or "")
+            if tool_name != tool and not tool_name.endswith(suffixes):
+                continue
+            if str(item.get("status") or "").lower() not in {"completed", "success"}:
+                failed.append(str(item.get("error") or item.get("status") or "MCP tool call failed"))
+                continue
+            result = item.get("result")
+            if isinstance(result, dict):
+                matched.append(result)
+        if matched:
+            return json.dumps(matched[-1], ensure_ascii=False)
+        if failed:
+            raise ValueError(f"The requested Upwork MCP tool did not complete: {failed[-1][:500]}")
+        return ""
 
     @staticmethod
     def _last_assistant_text(jsonl: str) -> str:
