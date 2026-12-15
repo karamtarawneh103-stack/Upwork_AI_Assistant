@@ -1165,7 +1165,7 @@ function App() {
                 const postedRaw = item.published_date || item.posted_at || item.created_at || item.created_on;
                 const posted = formatRelativeArabicDate(postedRaw);
                 const proposals = formatProposalCount(item.proposals_tier || item.proposals || item.proposal_count);
-                const isVerified = /verified|payment verified|موثق|موثّق/i.test(String(client.verification_status || client.payment_verification_status || ""));
+                const isVerified = client.payment_verified === true || client.is_payment_verified === true || /verified|payment verified|موثق|موثّق/i.test(String(client.verification_status || client.payment_verification_status || ""));
                 const actionKey = `live:${job.id}:${item.id || item.job_id || index}`;
                 return <details className="agent-job-card agent-job-details" key={decisionId}>
                   <summary className="agent-job-summary">
@@ -1174,7 +1174,7 @@ function App() {
                       <span className="agent-job-summary-meta">
                         {budget && <span className="job-budget" dir="ltr" style={{unicodeBidi:"isolate"}}>{budget}</span>}
                         {proposals && <span>{proposals}</span>}
-                        {client.verification_status && <span className={isVerified ? "verified-client" : ""}>{isVerified ? "✓ " : ""} {displayJobValue(client.verification_status)}</span>}
+                        {(client.verification_status || client.payment_verification_status || client.payment_verified === true || client.is_payment_verified === true) && <span className={isVerified ? "verified-client" : ""}>{isVerified ? "✓ موثّق الدفع" : displayJobValue(client.verification_status || client.payment_verification_status) || "حالة الدفع غير موضحة"}</span>}
                         {posted && <span>{posted}</span>}
                       </span>
                     </span>
