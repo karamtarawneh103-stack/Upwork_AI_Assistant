@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient } from "@supabase/supabase-js";
 import "./styles.css";
+import { getJobDescription, mergeJobPayload } from "./job-data.js";
 
 const initialFilters = {
   q: "", payment_type: "", experience_level: "", min_budget: "",
@@ -53,48 +54,6 @@ function displayJobValue(value) {
   if (typeof value === "string" || typeof value === "number") return String(value);
   if (Array.isArray(value)) return value.map(displayJobValue).filter(Boolean).join("، ");
   return "";
-}
-function getJobDescription(item) {
-  // Accept only source fields known to contain the actual job body. Never promote
-  // snippets, previews, search highlights or generated summaries to "original".
-  const candidates = [
-    item?.full_description, item?.description, item?.description_text,
-    item?.content?.description, item?.job_description,
-    item?.original_payload?.full_description, item?.original_payload?.description,
-    item?.original_payload?.description_text, item?.original_payload?.job_description,
-    item?.original_payload?.content?.description,
-    item?.original_payload?.data?.marketplaceJobPosting?.content?.description,
-    item?.details?.full_description, item?.details?.description,
-    item?.details?.content?.description,
-    item?.job?.full_description, item?.job?.description,
-    item?.job?.content?.description,
-    item?.data?.marketplaceJobPosting?.content?.description,
-    item?.result_payload?.data?.marketplaceJobPosting?.content?.description
-  ];
-  const raw = candidates.find((value) => typeof value === "string" && value.trim()) || "";
-  return sanitizeJobText(raw);
-}
-
-function mergeJobPayload(previous, incoming) {
-  if (!previous || typeof previous !== "object" || Array.isArray(previous)) return incoming;
-  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return previous;
-  const merged = { ...previous };
-  for (const [key, value] of Object.entries(incoming)) {
-    if (value === null || value === undefined || value === "") continue;
-    merged[key] = value && typeof value === "object" && !Array.isArray(value)
-      ? mergeJobPayload(previous[key], value)
-      : value;
-  }
-  return merged;
-}
-
-function sanitizeJobText(value) {
-  return String(value || "")
-    .replace(/<\/?untrusted_participant_content\s*>/gi, "")
-    .replace(/&lt;\/?untrusted_participant_content\s*&gt;/gi, "")
-    .replace(/&#x?0*20;|&nbsp;/gi, " ")
-    .replace(/^[\s\\]+|[\s\\]+$/g, "")
-    .trim();
 }
 function formatRelativeArabicDate(value) {
   if (!value) return "";
