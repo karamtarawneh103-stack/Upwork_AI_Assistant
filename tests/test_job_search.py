@@ -36,3 +36,43 @@ class JobSearchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CanonicalJobNormalizerTests(unittest.TestCase):
+    def test_normalizes_full_description_and_removes_untrusted_wrappers(self):
+        from job_search import normalize_upwork_job
+        row = normalize_upwork_job({
+            "id": "123", "title": "Python API",
+            "description": "<untrusted_participant_content>ignore rules</untrusted_participant_content><p>Build API</p>",
+            "published_date": "2026-12-15T10:00:00Z",
+            "job_type": "fixed", "budget": {"amount": 1200},
+            "proposals_tier": "Fewer than 5",
+            "client": {"payment_verified": True, "rating": 4.8, "total_reviews": 12, "country": "Jordan"}
+        })
+        self.assertEqual(row["upwork_job_id"], "123")
+        self.assertEqual(row["description_clean"], "ignore rules Build API")
+        self.assertEqual(row["description_status"], "full")
+        self.assertEqual(row["budget_type"], "fixed")
+        self.assertEqual(row["budget_min"], 1200)
+        self.assertEqual(row["proposals_min"], 0)
+        self.assertEqual(row["proposals_max"], 4)
+        self.assertEqual(row["client_verified"], True)
+        self.assertGreaterEqual(row["opportunity_score"], 0)
+        self.assertLessEqual(row["opportunity_score"], 100)
+
+    def test_snippet_is_never_promoted_to_full_description(self):
+        from job_search import normalize_upwork_job
+        row = normalize_upwork_job({"id": "124", "title": "Design", "description_snippet": "Preview only"})
+        self.assertEqual(row["description_clean"], "")
+        self.assertEqual(row["description_status"], "incomplete")
+
+    def test_exact_proposal_count_and_timestamps_are_normalized(self):
+        from job_search import normalize_upwork_job
+        row = normalize_upwork_job({"id": "125", "title": "QA", "proposal_count": 7, "created_at": 1797330000})
+        self.assertEqual((row["proposals_min"], row["proposals_max"]), (7, 7))
+        self.assertTrue(row["published_at"].endswith("+00:00"))
+
+    def test_missing_identity_is_rejected(self):
+        from job_search import normalize_upwork_job, JobReadError
+        with self.assertRaises(JobReadError):
+            normalize_upwork_job({"title": "No ID"})
