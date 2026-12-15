@@ -120,6 +120,13 @@ class CanonicalJobNormalizerTests(unittest.TestCase):
 
 
 class MCPAdapterResultTests(unittest.TestCase):
+    def test_detects_only_explicit_transient_mcp_startup_errors(self):
+        self.assertTrue(CodexMCPAdapter._is_transient_startup_error(
+            'MCP server unavailable: startup still pending; omitted from this turn'))
+        self.assertFalse(CodexMCPAdapter._is_transient_startup_error(
+            'Codex CLI timed out after 120 seconds: Reading additional input from stdin...'))
+        self.assertFalse(CodexMCPAdapter._is_transient_startup_error('OAuth login required'))
+
     def test_extracts_raw_tool_result_not_assistant_summary(self):
         result = {"content": [{"type": "text", "text": '{"jobs":[{"id":"real-1"}]}'}]}
         events = [
