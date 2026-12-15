@@ -28,7 +28,7 @@ APP_DIR = Path(os.getenv("LOCALAPPDATA", Path.home())) / "UpworkAIAssistant"
 DEVICE_FILE = APP_DIR / "device.json"
 SUPABASE_URL = "https://vwuzyxwmgrfwrdrwmirn.supabase.co"
 SUPABASE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_lhGPUo9uBXmp3X1aak8mqg_MsGhjMkz")
-API_URL = "https://upwork-ai-assistant-api-pvoy.onrender.com"
+API_URL = os.getenv("UPWORK_API_BASE_URL", "https://examora-ai-nowy.onrender.com")
 URL_RE = re.compile(r"https?://[^\s\])<>]+")
 
 
@@ -237,7 +237,7 @@ class AssistantSetup(tk.Tk):
                     self.status.set("الجهاز متصل وجاهز لاستقبال طلبات البحث.")
                     self.write_log(value)
                     self.password.delete(0, "end")
-                    ttk.Button(self, text="فتح موقع Upwork AI Assistant", command=lambda: webbrowser.open("https://upwork-ai-assistant-web-pvoy.onrender.com")).pack(pady=(0, 8))
+                    ttk.Button(self, text="فتح موقع Upwork AI Assistant", command=lambda: webbrowser.open("https://upwork-ai-assistant-web-new.onrender.com")).pack(pady=(0, 8))
                     self.write_log("افتح موقع Upwork AI Assistant وسجّل الدخول بالحساب نفسه. اترك هذا البرنامج مفتوحاً.")
                     if not self.polling:
                         self.polling = True
