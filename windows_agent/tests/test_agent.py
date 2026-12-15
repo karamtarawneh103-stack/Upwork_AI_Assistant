@@ -63,14 +63,14 @@ class WindowsAgentTests(unittest.TestCase):
         self.assertEqual(post.call_args.kwargs["json"]["password"], "password-value")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_job_request_validation_allows_explicit_get_only_with_id(self):
-        from windows_agent.agent import validate_job_request
+        from windows_agent.agent import validate_job_request, AgentError
         validate_job_request("find_jobs", {"action": "get", "params": {"id": "123"}})
         with self.assertRaises(AgentError):
             validate_job_request("find_jobs", {"action": "get", "params": {}})
         with self.assertRaises(AgentError):
             validate_job_request("find_jobs", {"action": "post_job", "params": {}})
+
+
+if __name__ == "__main__":
+    unittest.main()
