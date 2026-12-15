@@ -1065,6 +1065,7 @@ def list_upwork_jobs(
     min_budget: float | None = Query(default=None, ge=0),
     interested_only: bool = False,
     include_ignored: bool = False,
+    preset: str | None = Query(default=None, pattern="^(golden|large_projects)$"),
     sort_by: str = Query(default="newest", pattern="^(newest|proposals|budget|score)$"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
@@ -1090,6 +1091,8 @@ def list_upwork_jobs(
         params["budget_type"] = f"eq.{budget_type}"
     if min_budget is not None:
         params["budget_min"] = f"gte.{min_budget}"
+    if preset == "large_projects":
+        params["or"] = "(and(budget_type.eq.fixed,budget_min.gte.1000),and(budget_type.eq.hourly,budget_min.gte.25))"
     if interested_only:
         params["user_status"] = "eq.interested"
     elif not include_ignored:
