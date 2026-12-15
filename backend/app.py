@@ -334,6 +334,62 @@ class UpworkJobUserUpdate(BaseModel):
     is_archived: bool | None = None
 
 
+class DeviceRetentionUpdate(BaseModel):
+    device_retention_mode: str = Field(pattern="^(single|multiple)$")
+
+
+class UserDataCleanupRequest(BaseModel):
+    categories: list[str] = Field(min_length=1, max_length=9)
+
+
+@app.get("/api/v1/device-settings")
+def get_device_settings(
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    rows = _supabase_rest_request(
+        "GET", "profiles", token,
+        params={"select": "device_retention_mode", "id": f"eq.{claims['sub']}", "limit": "1"},
+    )
+    return rows[0] if rows else {"device_retention_mode": "single"}
+
+
+@app.patch("/api/v1/device-settings")
+def update_device_settings(
+    payload: DeviceRetentionUpdate,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    rows = _supabase_rest_request(
+        "PATCH", "profiles", token,
+        params={"id": f"eq.{claims['sub']}", "select": "device_retention_mode"},
+        json_body={"device_retention_mode": payload.device_retention_mode},
+        prefer="return=representation",
+    )
+    return rows[0] if rows else {"device_retention_mode": payload.device_retention_mode}
+
+
+@app.post("/api/v1/data-cleanup")
+def cleanup_user_data(
+    payload: UserDataCleanupRequest,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    allowed = {
+        "upwork_jobs", "opportunity_decisions", "search_history", "proposals",
+        "projects", "clients", "agent_activity", "saved_searches", "local_opportunities",
+    }
+    categories = list(dict.fromkeys(payload.categories))
+    if not categories or any(item not in allowed for item in categories):
+        raise HTTPException(status_code=422, detail="One or more data categories are unsupported.")
+    rows = _supabase_rest_request(
+        "POST", "rpc/delete_user_data_categories", token,
+        json_body={"p_categories": categories},
+        prefer="return=representation",
+    )
+    return rows
+
+
 @app.get("/api/v1/agent-devices")
 def list_agent_devices(
     token: str = Depends(_access_token),
