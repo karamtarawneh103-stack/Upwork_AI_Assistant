@@ -448,14 +448,14 @@ def revoke_agent_device(
     token: str = Depends(_access_token),
     claims: dict[str, Any] = Depends(get_current_user),
 ) -> None:
-    """Soft-revoke an owned device; existing user access tokens remain user-controlled."""
-    from datetime import datetime, timezone
-    _supabase_rest_request(
-        "PATCH", "agent_devices", token,
-        params={"id": f"eq.{device_id}", "user_id": f"eq.{claims['sub']}", "revoked_at": "is.null"},
-        json_body={"revoked_at": datetime.now(timezone.utc).isoformat()},
-        prefer="return=minimal",
+    """Soft-revoke an owned device and cancel only its pending jobs."""
+    rows = _supabase_rest_request(
+        "POST", "rpc/revoke_agent_device", token,
+        json_body={"p_device_id": device_id},
+        prefer="return=representation",
     )
+    if rows is False or rows == [False]:
+        raise HTTPException(status_code=404, detail="Active device was not found.")
 
 
 @app.post("/api/v1/agent-jobs", status_code=201)
