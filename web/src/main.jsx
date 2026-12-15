@@ -497,7 +497,7 @@ function App() {
 
 
 
-  async function createAgentSearch(event, cursor = null) {
+  async function createAgentSearch(event, cursor = null, queryOverride = undefined) {
     event?.preventDefault();
     if (!selectedAgentDeviceId) {
       setWorkspaceMessage("سجّل Windows Agent في حسابك أولاً حتى يمكن تنفيذ البحث عبر Upwork MCP.");
@@ -505,20 +505,40 @@ function App() {
     }
     setAgentJobBusy(true);
     try {
-      const skills = filters.skills.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 10);
+      const skills = filters.skills.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 5);
+      const durationMap = {
+        less_than_month: "less_than_1_month",
+        one_to_three_months: "1_to_3_months",
+        three_to_six_months: "3_to_6_months",
+        more_than_six_months: "more_than_6_months"
+      };
+      const hourly = filters.payment_type === "hourly";
+      const verified = filters.client_payment_verified === "true" ? true : null;
       const created = await apiRequest("/api/v1/agent-jobs", {
         method: "POST",
         body: JSON.stringify({
           device_id: selectedAgentDeviceId,
-          query: agentSearchQuery.trim() || null,
+          query: (queryOverride !== undefined ? queryOverride : agentSearchQuery).trim() || null,
           skills,
           job_type: filters.payment_type || null,
           experience_level: filters.experience_level === "entry" ? "entry_level" : filters.experience_level || null,
-          mode: filters.sort_by === "newest" ? "most_recent" : "best_match",
+          budget_min: !hourly && filters.min_budget ? Number(filters.min_budget) : null,
+          budget_max: !hourly && filters.max_budget ? Number(filters.max_budget) : null,
+          rate_min: hourly && filters.min_budget ? Number(filters.min_budget) : null,
+          rate_max: hourly && filters.max_budget ? Number(filters.max_budget) : null,
+          duration: durationMap[filters.project_duration] || null,
+          workload: filters.hours_per_week === "less_than_30" ? "part_time" : filters.hours_per_week === "30_plus" ? "full_time" : null,
+          location: filters.client_country.trim() || null,
+          verified_payment_only: verified,
+          proposals_max: filters.max_proposals ? Number(filters.max_proposals) : null,
+          days_posted: !((queryOverride !== undefined ? queryOverride : agentSearchQuery).trim()) && filters.posted_within_days ? Number(filters.posted_within_days) : null,
+          sort: filters.sort_by === "newest" ? "recency" : filters.sort_by === "client_spend" ? "client_total_charge" : filters.sort_by === "best_match" ? "relevance" : null,
+          include_full_details: true,
+          mode: "most_recent",
           cursor
         })
       });
-      setWorkspaceMessage("أُرسل طلب البحث إلى Windows Agent. اترك البرنامج المحلي متصلاً حتى تظهر النتيجة.");
+      setWorkspaceMessage("أُرسل طلب البحث إلى Windows Agent. اترك البرنامج المحلي متصلاً حتى تظهر النتائج الكاملة.");
       const rows = await apiRequest("/api/v1/agent-jobs");
       applyAgentJobs(rows || []);
       if (created?.[0]?.id) setWorkspaceMessage("طلب البحث في قائمة الانتظار: " + created[0].id);
@@ -863,28 +883,29 @@ function App() {
       setSourceMessage("الحد الأدنى للميزانية لا يمكن أن يتجاوز الحد الأعلى.");
       return;
     }
-    if (!opportunitySourceConnected) {
-      setSourceMessage("البحث المتقدم غير متصل بمصدر الوظائف حالياً. استخدم البحث المباشر عبر Upwork MCP من قسم اكتشاف الوظائف.");
+    if (filters.payment_type === "hourly" && filters.min_budget && filters.max_budget &&
+        Number(filters.min_budget) > Number(filters.max_budget)) {
+      setSourceMessage("تحقق من نطاق السعر بالساعة.");
+      return;
+    }
+    if (!session?.access_token || !selectedAgentDeviceId) {
+      setSourceMessage("سجّل الدخول واختر جهاز Windows المتصل لتنفيذ البحث الحقيقي عبر Upwork MCP.");
       return;
     }
     setLoading(true);
-    const params = new URLSearchParams();
-    Object.entries(filters).forEach(([key, value]) => {
-      if (value !== "") params.set(key, value);
-    });
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/opportunities?${params.toString()}`);
-      const result = await response.json();
-      if (response.status === 503) {
-        setSourceMessage(result.detail?.message || "مصدر الوظائف غير متاح.");
-      } else if (!response.ok) {
-        const detail = result.detail;
-        setSourceMessage(typeof detail === "string" ? detail : "يرجى مراجعة معايير البحث المدخلة.");
-      } else {
-        setSourceMessage("تم تحديث نتائج البحث من المصدر المتصل.");
-      }
-    } catch {
-      setSourceMessage("تعذر الاتصال بالخادم. لم يتم تحميل وظائف.");
+      await createAgentSearch(null, null, filters.q);
+      setActivePage("opportunities");
+      const unsupported = [];
+      if (filters.min_client_hire_rate) unsupported.push("معدل توظيف العميل");
+      if (filters.min_client_spend) unsupported.push("الحد الأدنى لإنفاق العميل");
+      if (filters.contract_to_hire) unsupported.push("عقد قابل للتحول إلى توظيف");
+      if (filters.client_payment_verified === "false") unsupported.push("العملاء غير الموثقين فقط");
+      if (filters.sort_by === "budget_high" || filters.sort_by === "budget_low") unsupported.push("ترتيب الميزانية");
+      if (filters.posted_within_days && filters.q.trim()) unsupported.push("تاريخ النشر مع كلمات البحث");
+      setSourceMessage(unsupported.length
+        ? "أُرسل البحث إلى Upwork. تنبيه: لم تُطبّق هذه المعايير لعدم دعمها في مصدر Upwork: " + unsupported.join("، ") + "."
+        : "أُرسل البحث المتقدم إلى Upwork MCP عبر جهازك. ستظهر النتائج بعد اكتمال الطلب.");
     } finally {
       setLoading(false);
     }
@@ -1075,7 +1096,7 @@ function App() {
         </section>
 
         <section className="section-heading" id="opportunities">
-          <div><span className="eyebrow">بحث إضافي</span><h2>معايير البحث المتقدم</h2><p>هذا المسار غير متصل حالياً بمصدر الوظائف. استخدم بحث Upwork المباشر عبر MCP لاستخراج الوظائف الحقيقية.</p></div>
+          <div><span className="eyebrow">بحث متقدم</span><h2>معايير البحث المتقدم</h2><p>تُرسل المعايير المدعومة مباشرة إلى Upwork عبر MCP على جهاز Windows المتصل، وتُعرض النتائج الحقيقية فقط.</p></div>
           <span className="source-tag">بيانات حقيقية فقط</span>
         </section>
 
@@ -1097,7 +1118,7 @@ function App() {
           <label className="field"><span>عقد قابل للتحول إلى توظيف</span><select value={filters.contract_to_hire} onChange={(e) => update("contract_to_hire", e.target.value)}><option value="">الكل</option><option value="true">نعم</option><option value="false">لا</option></select></label>
           <label className="field"><span>ترتيب النتائج</span><select value={filters.sort_by} onChange={(e) => update("sort_by", e.target.value)}><option value="newest">الأحدث</option><option value="budget_high">الميزانية الأعلى</option><option value="budget_low">الميزانية الأقل</option><option value="client_spend">إنفاق العميل</option><option value="best_match">أفضل مطابقة</option></select></label>
           <div className="form-actions">
-            <button className="primary-button" type="submit" disabled={loading || !opportunitySourceConnected}>{loading ? "جارٍ البحث..." : opportunitySourceConnected ? "بحث بالمعايير المحددة ←" : "غير متاح حالياً — المصدر غير متصل"}</button>
+            <button className="primary-button" type="submit" disabled={loading || agentJobBusy || !session || !selectedAgentDeviceId}>{loading || agentJobBusy ? "جارٍ إرسال البحث..." : "بحث بالمعايير المحددة ←"}</button>
             <button className="text-button" type="button" onClick={() => setFilters(initialFilters)}>مسح الفلاتر</button>
           </div>
         </form>
