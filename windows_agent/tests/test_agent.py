@@ -72,10 +72,6 @@ class WindowsAgentTests(unittest.TestCase):
             validate_job_request("find_jobs", {"action": "post_job", "params": {}})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_resolves_exactly_one_freelancer_account(self):
         text = json.dumps({"accounts": [
             {"org_uid": "org-1", "role": "freelancer"},
@@ -145,3 +141,7 @@ if __name__ == "__main__":
         self.assertEqual(len(result["detail_fetch_errors"]), 1)
         self.assertEqual(result["detail_fetch_errors"][0]["job_id"], "bad")
         self.assertIn("403", result["detail_fetch_errors"][0]["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()
