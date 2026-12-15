@@ -243,19 +243,19 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(raised.exception.detail["code"], "supabase_service_role_not_configured")
         self.assertIn("SUPABASE_SERVICE_ROLE_KEY", raised.exception.detail["message"])
 
-    def test_service_role_request_uses_server_key_for_both_supabase_headers(self):
+    def test_service_role_request_sends_secret_key_only_as_apikey(self):
         from backend.app import _supabase_service_role_request
         response_mock = Mock(status_code=200, content=b"[]")
         response_mock.json.return_value = []
         with patch.dict(os.environ, {"SUPABASE_URL": "https://upwork-test.supabase.co",
-                                     "SUPABASE_SERVICE_ROLE_KEY": "server-only-test-key"}), \
+                                     "SUPABASE_SERVICE_ROLE_KEY": "sb_secret_server_only_test_key"}), \
              patch("backend.app.httpx.request", return_value=response_mock) as request:
             result = _supabase_service_role_request("POST", "rpc/safe_upsert_upwork_jobs",
                                                     json_body={"p_user_id": "verified-user", "p_jobs": []})
         self.assertEqual(result, [])
         headers = request.call_args.kwargs["headers"]
-        self.assertEqual(headers["apikey"], "server-only-test-key")
-        self.assertEqual(headers["Authorization"], "Bearer server-only-test-key")
+        self.assertEqual(headers["apikey"], "sb_secret_server_only_test_key")
+        self.assertNotIn("Authorization", headers)
 
     def test_completed_agent_job_uses_service_role_rpc_with_verified_user_id(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
