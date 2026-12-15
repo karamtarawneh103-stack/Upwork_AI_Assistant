@@ -105,8 +105,34 @@ class CodexMCPAdapter:
         except (OSError, subprocess.TimeoutExpired) as exc:
             return {"ok": False, "codex": None, "mcp": "unknown", "message": str(exc)}
 
+    @staticmethod
+    def _is_transient_startup_error(error: str) -> bool:
+        text = (error or "").lower()
+        return any(marker in text for marker in (
+            "startup still pending", "mcp server unavailable",
+            "omitted from this turn", "server failed to start",
+        ))
+
     def call(self, tool: str, arguments: dict[str, Any] | None = None,
              cancel_event: threading.Event | None = None) -> AdapterResult:
+        """Retry only explicit MCP startup races, using a fresh Codex turn each time."""
+        result = None
+        for attempt in range(3):
+            if cancel_event and cancel_event.is_set():
+                return AdapterResult(False, error="Upwork MCP read cancelled before retry.", cancelled=True)
+            result = self._call_once(tool, arguments, cancel_event)
+            if result.ok or result.cancelled or not self._is_transient_startup_error(result.error):
+                return result
+            if attempt < 2:
+                wait_seconds = 2 * (attempt + 1)
+                if cancel_event and cancel_event.wait(wait_seconds):
+                    return AdapterResult(False, error="Upwork MCP read cancelled during startup retry.", cancelled=True)
+                if not cancel_event:
+                    time.sleep(wait_seconds)
+        return result or AdapterResult(False, error="Upwork MCP startup did not become ready.")
+
+    def _call_once(self, tool: str, arguments: dict[str, Any] | None = None,
+                   cancel_event: threading.Event | None = None) -> AdapterResult:
         if tool not in READ_ONLY_TOOLS:
             return AdapterResult(False, error="Only allowlisted read-only tools are available.")
         if not self.executable:
@@ -143,7 +169,7 @@ class CodexMCPAdapter:
                  "--config", "approvals_reviewer=auto_review",
                  "--sandbox", "read-only", "--skip-git-repo-check",
                  "-C", self.cwd, prompt],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 encoding="utf-8", errors="replace", cwd=self.cwd)
             stdout, stderr, cancelled, timed_out = _communicate_cancellable(
                 proc, started + self.timeout, cancel_event)
