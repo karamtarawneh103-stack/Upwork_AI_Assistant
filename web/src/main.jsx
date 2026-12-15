@@ -61,7 +61,41 @@ function getJobDescription(item) {
     item?.original_payload?.description_snippet, item?.details?.description,
     item?.job?.description, item?.data?.marketplaceJobPosting?.content?.description
   ];
-  return candidates.find((value) => typeof value === "string" && value.trim()) || "";
+  const raw = candidates.find((value) => typeof value === "string" && value.trim()) || "";
+  return sanitizeJobText(raw);
+}
+
+function sanitizeJobText(value) {
+  return String(value || "")
+    .replace(/<\/?untrusted_participant_content\s*>/gi, "")
+    .replace(/&lt;\/?untrusted_participant_content\s*&gt;/gi, "")
+    .replace(/&#x?0*20;|&nbsp;/gi, " ")
+    .replace(/^[\s\\]+|[\s\\]+$/g, "")
+    .trim();
+}
+function formatRelativeArabicDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return sanitizeJobText(value);
+  const seconds = Math.round((date.getTime() - Date.now()) / 1000);
+  const abs = Math.abs(seconds);
+  const rtf = new Intl.RelativeTimeFormat("ar", { numeric: "auto" });
+  if (abs < 60) return rtf.format(Math.round(seconds), "second");
+  if (abs < 3600) return rtf.format(Math.round(seconds / 60), "minute");
+  if (abs < 86400) return rtf.format(Math.round(seconds / 3600), "hour");
+  if (abs < 604800) return rtf.format(Math.round(seconds / 86400), "day");
+  return date.toLocaleDateString("ar", { year: "numeric", month: "short", day: "numeric" });
+}
+function formatProposalCount(value) {
+  const raw = displayJobValue(value).trim();
+  if (!raw) return "";
+  const match = raw.match(/\d+/);
+  if (!match) return raw;
+  const number = Number(match[0]);
+  return raw.includes("+") ? `${number.toLocaleString("ar")}+ عرض` : `${raw.replace(/\d+/, number.toLocaleString("ar"))} عرضاً`;
+}
+function getStableJobId(item) {
+  return String(item?.id || item?.job_id || item?.external_job_id || item?.url || item?.job_url || item?.link || "");
 }
 
 function App() {
@@ -873,6 +907,20 @@ function App() {
     );
   }
 
+  const unifiedAgentJobs = agentJobs
+    .filter((job) => job.status === "completed")
+    .flatMap((job) => {
+      const result = parseAgentSearchResult(job);
+      return (Array.isArray(result?.jobs) ? result.jobs : []).map((item) => ({ job, item, result }));
+    })
+    .reduce((unique, entry) => {
+      const id = getStableJobId(entry.item);
+      if (!id || unique.some((saved) => getStableJobId(saved.item) === id)) return unique;
+      unique.push(entry);
+      return unique;
+    }, []);
+  const latestAgentResult = agentJobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
+  const latestAgentData = latestAgentResult ? parseAgentSearchResult(latestAgentResult) : null;
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -889,7 +937,19 @@ function App() {
           <button type="button" className={activePage === "clients" ? "active" : ""} onClick={() => setActivePage("clients")}>♧ <span>العملاء والمحادثات</span></button>
           <button type="button" className={activePage === "local" ? "active" : ""} onClick={() => setActivePage("local")}>＋ <span>فرص مدخلة يدوياً</span></button>
         </nav>
-        <div className="sidebar-note"><span className="pulse"></span> الإنسان يقود، والذكاء الاصطناعي يساعد.</div>
+        <div className="sidebar-account" aria-label="حساب المستخدم">
+          <div className="sidebar-account-top"><span className="pulse"></span><strong>حساب المستخدم</strong></div>
+          <p>{!supabase ? "إعداد الحساب غير مكتمل." : session?.user ? session.user.email : "سجّل الدخول لمزامنة بياناتك."}</p>
+          {!supabase ? <small className="sidebar-account-hint">تحقق من إعداد اتصال الحساب.</small> :
+            !session?.user ? <form className="sidebar-auth-form" onSubmit={authenticate}>
+              <input type="email" required autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني" />
+              <input type="password" required minLength="8" autoComplete={authMode === "signup" ? "new-password" : "current-password"} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="كلمة المرور" aria-label="كلمة المرور" />
+              <button type="submit" className="sidebar-account-button" disabled={authBusy}>{authBusy ? "جارٍ التنفيذ..." : authMode === "signup" ? "إنشاء حساب" : "تسجيل الدخول"}</button>
+              <button type="button" className="sidebar-account-switch" onClick={() => { setAuthMode(authMode === "signup" ? "signin" : "signup"); setAuthMessage(""); }}>{authMode === "signup" ? "لديك حساب؟ دخول" : "إنشاء حساب جديد"}</button>
+            </form> :
+            <button type="button" className="sidebar-account-button" onClick={signOut}>تسجيل الخروج</button>}
+          {authMessage && <small className="sidebar-account-message" role="status">{authMessage}</small>}
+        </div>
       </aside>
 
       <main className="main-content" data-page={activePage}>
@@ -905,27 +965,15 @@ function App() {
             local: "الفرص المدخلة يدوياً"
           })[activePage]}</h1></div>
           <div className="topbar-actions">
-            <div className={`connection-pill ${health}`}><i></i>{health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"}</div>
-            <button type="button" className="secondary-button" onClick={testGeminiProvider} disabled={!session?.access_token || geminiTestBusy}>{geminiTestBusy ? "جارٍ اختبار Gemini..." : "اختبار Gemini"}</button>
+            <span className={`server-status-dot ${health}`} title={health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"} aria-label={health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"}></span>
+            <button type="button" className="gemini-icon-button" onClick={testGeminiProvider} disabled={!session?.access_token || geminiTestBusy} title={geminiTestBusy ? "جارٍ اختبار Gemini" : "اختبار Gemini"} aria-label="اختبار Gemini">✦</button>
           </div>
         </header>
 
         {workspaceMessage && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
         {geminiTestMessage && <p className="status-card global-status" role="status">{geminiTestMessage}</p>}
 
-        <section className="account-card" aria-label="حساب المستخدم">
-          <div className="account-heading"><div><strong>حساب المستخدم</strong><p>{!supabase ? "إعداد الاتصال بقاعدة الحسابات غير مكتمل." : session?.user ? `مسجل الدخول: ${session.user.email}` : "سجّل الدخول لمزامنة عمليات البحث بين أجهزتك."}</p></div>
-            {session?.user && <button type="button" className="text-button" onClick={signOut}>تسجيل الخروج</button>}
-          </div>
-          {!supabase ? <p className="account-hint">أضف VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY إلى ملف web/.env.local بعد تجهيز مشروع Supabase المخصص لهذا التطبيق. لا تستخدم Service Role Key في المتصفح.</p> :
-            !session?.user ? <form className="auth-form" onSubmit={authenticate}>
-              <input type="email" required autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني" />
-              <input type="password" required minLength="8" autoComplete={authMode === "signup" ? "new-password" : "current-password"} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="كلمة المرور (8 أحرف على الأقل)" aria-label="كلمة المرور" />
-              <button className="secondary-button" disabled={authBusy}>{authBusy ? "جارٍ التنفيذ..." : authMode === "signup" ? "إنشاء حساب" : "تسجيل الدخول"}</button>
-              <button type="button" className="text-button" onClick={() => { setAuthMode(authMode === "signup" ? "signin" : "signup"); setAuthMessage(""); }}>{authMode === "signup" ? "لديك حساب؟ تسجيل الدخول" : "مستخدم جديد؟ إنشاء حساب"}</button>
-            </form> : null}
-          {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
-        </section>
+
 
 
         <section className="workspace-section saved-opportunities" id="saved-opportunities">
@@ -1018,9 +1066,8 @@ function App() {
           </div>
         </section>
 
-        <section className="intro-card">
-          <div><span className="eyebrow light">مسار العمل</span><h2>من البحث عن وظيفة إلى تسليم عمل متقن</h2><p>ابحث، قيّم، قدّم، ثم نفّذ بالتعاون مع الذكاء الاصطناعي. قراراتك وموافقتك تبقيان أساس كل خطوة.</p></div>
-          <div className="workflow"><span>01 <b>اكتشف</b></span><span>02 <b>حلّل</b></span><span>03 <b>قدّم</b></span><span>04 <b>أنجز</b></span></div>
+        <section className="compact-workflow" aria-label="مسار العمل">
+          <span>01 <b>اكتشف</b></span><i></i><span>02 <b>حلّل</b></span><i></i><span>03 <b>قدّم</b></span><i></i><span>04 <b>أنجز</b></span>
         </section>
 
         <section className="section-heading" id="opportunities">
@@ -1064,19 +1111,19 @@ function App() {
             </div>)}</div>}
         </section>
 
-        <section className="status-card" aria-live="polite">
-          <div className="status-icon">i</div><div><strong>حالة مصدر الوظائف</strong><p>{sourceMessage}</p></div>
-        </section>
+
 
 
 
 
         <section className="workspace-section" id="upwork-mcp">
-          <div className="section-heading">
-            <h2>البحث المباشر عبر Upwork MCP</h2>
-            <p>يُنفَّذ الطلب على جهاز Windows المتصل بحساب Upwork عبر OAuth الرسمي. لا تُرسل بيانات تسجيل Upwork أو رموز OAuth إلى الخادم.</p>
+          <div className="section-heading mcp-heading">
+            <div className="mcp-heading-title"><h2>البحث المباشر عبر Upwork MCP</h2>
+              <span className="info-tooltip" tabIndex="0" aria-label="معلومات الاتصال">i<span role="tooltip">يُنفّذ البحث على جهاز Windows المسجّل والمتصل بحساب Upwork عبر OAuth الرسمي. لا تُرسل بيانات تسجيل الدخول أو رموز OAuth إلى الخادم.</span></span>
+            </div>
           </div>
-          <form className="save-search-form" onSubmit={createAgentSearch}>
+          <form className="agent-search-toolbar" onSubmit={createAgentSearch}>
+            <span className={`agent-device-dot ${selectedAgentDeviceId ? "selected" : ""}`} title={selectedAgentDeviceId ? "تم اختيار جهاز" : "اختر جهازاً"}></span>
             <select aria-label="جهاز Windows المتصل" value={selectedAgentDeviceId} onChange={(event) => setSelectedAgentDeviceId(event.target.value)}>
               <option value="">اختر جهاز Windows مسجلاً</option>
               {agentDevices.filter((device) => !device.revoked_at).map((device) =>
@@ -1089,77 +1136,75 @@ function App() {
             </button>
             <button className="text-button" type="button" onClick={refreshAgentJobs} disabled={!session}>تحديث النتائج</button>
           </form>
+          <div className="agent-feed-status" aria-live="polite">
+            <span className={`feed-status-dot ${opportunitySourceConnected ? "online" : "offline"}`}></span>
+            <strong>{agentJobBusy ? "جارٍ تنفيذ البحث" : latestAgentResult ? "بحث Upwork · مكتمل" : "حالة البحث"}</strong>
+            <span>{sourceMessage}</span>
+            <span className="feed-count">{unifiedAgentJobs.length.toLocaleString("ar")} وظيفة فريدة</span>
+            <details className="agent-history-dropdown">
+              <summary>سجل الدفعات ({agentJobs.length})</summary>
+              <div>{agentJobs.map((entry) => <p key={entry.id}>{entry.status === "completed" ? "مكتمل" : entry.status === "running" ? "قيد التنفيذ" : entry.status === "pending" ? "في الانتظار" : entry.status} · {formatRelativeArabicDate(entry.created_at)}</p>)}</div>
+            </details>
+          </div>
           {!agentDevices.some((device) => !device.revoked_at) &&
             <p className="empty-saved">لم يُسجَّل جهاز Windows بعد. يجب تشغيل Windows Agent وتسجيله أولاً.</p>}
           <div className="agent-job-history">
-            {agentJobs.map((job) => {
-              const result = job.status === "completed" ? parseAgentSearchResult(job) : null;
-              const jobs = Array.isArray(result?.jobs) ? result.jobs : [];
-              return <article className="agent-job-entry" key={job.id}>
-                <div className="agent-job-heading">
-                  <strong>بحث Upwork · {job.status === "completed" ? "مكتمل" : job.status === "running" ? "قيد التنفيذ" : job.status === "pending" ? "في الانتظار" : job.status}</strong>
-                  <small>{job.created_at ? new Date(job.created_at).toLocaleString() : ""}</small>
-                </div>
-                {job.error_message && <p className="agent-error">{job.error_message}</p>}
-                {job.status === "completed" && !result && <p className="empty-saved">اكتمل الطلب، لكن تعذر تفسير تنسيق النتيجة.</p>}
-                {result && <>
-                  <div className="agent-result-summary">
-                    <strong>تم تحميل {jobs.length} وظيفة في هذه الدفعة</strong>
-                    {Number.isFinite(Number(result.total_matching)) && <span>عدد المطابقات الذي أبلغ عنه Upwork: {Number(result.total_matching).toLocaleString("en-US")}</span>}
-                    <span>{result.hasMore ? "توجد دفعات إضافية متاحة من المصدر." : "لا توجد دفعات إضافية معلنة لهذه العملية."}</span>
+            {agentJobs.filter((job) => ["pending", "running"].includes(job.status)).map((job) => <article className="agent-job-entry" key={job.id}>
+              <div className="agent-job-heading"><strong>{job.status === "running" ? "بحث قيد التنفيذ" : "بحث في الانتظار"}</strong><small>{formatRelativeArabicDate(job.created_at)}</small></div>
+              {job.error_message && <p className="agent-error">{job.error_message}</p>}
+            </article>)}
+            {unifiedAgentJobs.length > 0 && <div className="agent-job-cards">
+              {unifiedAgentJobs.map(({job,item,result}, index) => {
+                const url = item.url || item.job_url || item.link;
+                const decisionId = getStableJobId(item);
+                const decision = opportunityDecisions[decisionId];
+                const client = item.client || {};
+                const skills = displayJobValue(item.skills);
+                const budget = displayJobValue(item.budget);
+                const description = getJobDescription(item);
+                const postedRaw = item.published_date || item.posted_at || item.created_at || item.created_on;
+                const posted = formatRelativeArabicDate(postedRaw);
+                const proposals = formatProposalCount(item.proposals_tier || item.proposals || item.proposal_count);
+                const isVerified = /verified|payment verified|موثق|موثّق/i.test(String(client.verification_status || client.payment_verification_status || ""));
+                const actionKey = `live:${job.id}:${item.id || item.job_id || index}`;
+                return <details className="agent-job-card agent-job-details" key={decisionId}>
+                  <summary className="agent-job-summary">
+                    <span className="agent-job-summary-main">
+                      <strong>{item.title || "وظيفة على Upwork"}</strong>
+                      <span className="agent-job-summary-meta">
+                        {budget && <span className="job-budget" dir="ltr" style={{unicodeBidi:"isolate"}}>{budget}</span>}
+                        {proposals && <span>{proposals}</span>}
+                        {client.verification_status && <span className={isVerified ? "verified-client" : ""}>{isVerified ? "✓ " : ""} {displayJobValue(client.verification_status)}</span>}
+                        {posted && <span>{posted}</span>}
+                      </span>
+                    </span>
+                    <span className="agent-job-expand-hint"><span className="when-closed">عرض التفاصيل</span><span className="when-open">إخفاء التفاصيل</span><span className="agent-job-chevron">⌄</span></span>
+                  </summary>
+                  <div className="agent-job-expanded">
+                    <div className="agent-job-meta">
+                      {item.experience_level && <span>الخبرة: {displayJobValue(item.experience_level)}</span>}
+                      {item.duration && <span>المدة: {displayJobValue(item.duration)}</span>}
+                      {item.engagement && <span>الالتزام: {displayJobValue(item.engagement)}</span>}
+                      {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
+                    </div>
+                    {description && <section className="agent-job-description"><h4>وصف الوظيفة الأصلي</h4><p>{description}</p></section>}
+                    {!description && <p className="agent-job-description-missing">لم يرد وصف الوظيفة ضمن بيانات المصدر لهذه النتيجة.</p>}
+                    {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
+                    {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
+                    <div className="form-actions live-job-actions">
+                      <button type="button" className="primary-button job-primary-action" onClick={() => { prepareLiveJobProposal(item); analyzeOpportunity(item, actionKey); }} disabled={!session || !description.trim() || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل وإعداد عرض"}</button>
+                      <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "interested")} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم" : "مهتم"}</button>
+                      <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "ignored")} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
+                      {url && <a className="decision-button job-open-link" href={url} target="_blank" rel="noreferrer">فتح على Upwork ↗</a>}
+                    </div>
+                    {decision === "interested" && <p className="decision-feedback">محفوظة في قائمة الوظائف المهتم بها.</p>}
+                    {decision === "ignored" && <p className="decision-feedback muted">محفوظة في قائمة الوظائف المتجاهلة. يمكنك تغيير القرار.</p>}
+                    {opportunityAnalysis[actionKey] && <div className="status-card"><p>{opportunityAnalysis[actionKey]}</p></div>}
                   </div>
-                  <div className="agent-job-cards">
-                    {jobs.map((item, index) => {
-                      const url = item.url || item.job_url || item.link;
-                      const decisionId = String(item.id || item.job_id || url || "");
-                      const decision = opportunityDecisions[decisionId];
-                      const client = item.client || {};
-                      const skills = displayJobValue(item.skills);
-                      const budget = displayJobValue(item.budget);
-                      const description = getJobDescription(item);
-                      const posted = displayJobValue(item.published_date || item.posted_at || item.created_at || item.created_on);
-                      const proposals = displayJobValue(item.proposals_tier || item.proposals || item.proposal_count);
-                      return <details className="agent-job-card agent-job-details" key={item.id || item.job_id || url || index}>
-                        <summary className="agent-job-summary">
-                          <span className="agent-job-summary-main">
-                            <strong>{item.title || "وظيفة على Upwork"}</strong>
-                            <span className="agent-job-summary-meta">
-                              {posted && <span>نُشرت: {posted}</span>}
-                              {proposals && <span>العروض: {proposals}</span>}
-                              {budget && <span className="job-budget">{budget}</span>}
-                            </span>
-                          </span>
-                          <span className="agent-job-expand-hint"><span className="when-closed">عرض التفاصيل</span><span className="when-open">إخفاء التفاصيل</span><span className="agent-job-chevron">⌄</span></span>
-                        </summary>
-                        <div className="agent-job-expanded">
-                          <div className="agent-job-meta">
-                            {item.experience_level && <span>الخبرة: {displayJobValue(item.experience_level)}</span>}
-                            {item.duration && <span>المدة: {displayJobValue(item.duration)}</span>}
-                            {item.engagement && <span>الالتزام: {displayJobValue(item.engagement)}</span>}
-                            {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
-                            {client.verification_status && <span>توثيق العميل: {displayJobValue(client.verification_status)}</span>}
-                          </div>
-                          {description && <section className="agent-job-description"><h4>وصف الوظيفة الأصلي</h4><p>{description}</p></section>}
-                          {!description && <p className="agent-job-description-missing">لم يرد وصف الوظيفة ضمن بيانات المصدر لهذه النتيجة.</p>}
-                          {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
-                          {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل كما منحه المستقلون بعد العمل معه: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
-                          {url && <a className="agent-job-link" href={url} target="_blank" rel="noreferrer">فتح الوظيفة على Upwork ↗</a>}
-                        <div className="form-actions live-job-actions">
-                          <button type="button" className="secondary-button" onClick={() => analyzeOpportunity(item, `live:${job.id}:${item.id || item.job_id || index}`)} disabled={!session || !!opportunityBusy[`live:${job.id}:${item.id || item.job_id || index}`]}>{opportunityBusy[`live:${job.id}:${item.id || item.job_id || index}`] ? "جارٍ التحليل بواسطة Gemini..." : "تحليل الوظيفة بواسطة Gemini"}</button>
-                          <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "interested")} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم بهذه الوظيفة" : "مهتم بهذه الوظيفة"}</button>
-                          <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "ignored")} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
-                          <button type="button" className="decision-button proposal-action" onClick={() => prepareLiveJobProposal(item)}>إعداد عرض لهذه الوظيفة</button>
-                        </div>
-                        {decision === "interested" && <p className="decision-feedback">محفوظة في قائمة الوظائف المهتم بها.</p>}
-                        {decision === "ignored" && <p className="decision-feedback muted">محفوظة في قائمة الوظائف المتجاهلة. يمكنك تغيير القرار.</p>}
-                        {opportunityAnalysis[`live:${job.id}:${item.id || item.job_id || index}`] && <div className="status-card"><p>{opportunityAnalysis[`live:${job.id}:${item.id || item.job_id || index}`]}</p></div>}
-                        </div>
-                      </details>;
-                    })}
-                  </div>
-                </>}
-              </article>;
-            })}
+                </details>;
+              })}
+            </div>}
+            {unifiedAgentJobs.length === 0 && !agentJobs.some((job) => ["pending","running"].includes(job.status)) && <div className="task-empty"><strong>لا توجد وظائف معروضة بعد</strong><p>نفّذ بحثاً من الجهاز المسجّل لعرض النتائج الحقيقية هنا.</p></div>}
           </div>
           {(() => {
             const latest = agentJobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
