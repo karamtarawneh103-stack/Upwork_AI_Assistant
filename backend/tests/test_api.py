@@ -2,6 +2,7 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from backend.app import app
@@ -231,6 +232,31 @@ class ApiFoundationTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["params"]["status"], "eq.running")
         self.assertEqual(request.call_args.kwargs["json"]["result_payload"], {"jobs": []})
 
+    def test_service_role_request_fails_clearly_when_key_is_missing(self):
+        from backend.app import _supabase_service_role_request
+        with patch.dict(os.environ, {"SUPABASE_URL": "https://upwork-test.supabase.co",
+                                     "SUPABASE_SERVICE_ROLE_KEY": ""}):
+            with self.assertRaises(HTTPException) as raised:
+                _supabase_service_role_request("POST", "rpc/safe_upsert_upwork_jobs",
+                                               json_body={"p_user_id": "verified-user", "p_jobs": []})
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(raised.exception.detail["code"], "supabase_service_role_not_configured")
+        self.assertIn("SUPABASE_SERVICE_ROLE_KEY", raised.exception.detail["message"])
+
+    def test_service_role_request_uses_server_key_for_both_supabase_headers(self):
+        from backend.app import _supabase_service_role_request
+        response_mock = Mock(status_code=200, content=b"[]")
+        response_mock.json.return_value = []
+        with patch.dict(os.environ, {"SUPABASE_URL": "https://upwork-test.supabase.co",
+                                     "SUPABASE_SERVICE_ROLE_KEY": "server-only-test-key"}), \
+             patch("backend.app.httpx.request", return_value=response_mock) as request:
+            result = _supabase_service_role_request("POST", "rpc/safe_upsert_upwork_jobs",
+                                                    json_body={"p_user_id": "verified-user", "p_jobs": []})
+        self.assertEqual(result, [])
+        headers = request.call_args.kwargs["headers"]
+        self.assertEqual(headers["apikey"], "server-only-test-key")
+        self.assertEqual(headers["Authorization"], "Bearer server-only-test-key")
+
     def test_completed_agent_job_uses_service_role_rpc_with_verified_user_id(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
         finished = [{"id": "job-1", "status": "completed"}]
@@ -248,7 +274,7 @@ class ApiFoundationTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["database_sync"]["saved_count"], 1)
-        self.assertEqual(user_request.call_args.args[:3], ("PATCH", "agent_jobs", "user-token"))
+        self.assertEqual(user_request.call_args_list[0].args[:3], ("PATCH", "agent_jobs", "user-token"))
         self.assertEqual(privileged.call_args.args[:2], ("POST", "rpc/safe_upsert_upwork_jobs"))
         self.assertEqual(privileged.call_args.kwargs["json_body"], {
             "p_user_id": "verified-user", "p_jobs": normalized
