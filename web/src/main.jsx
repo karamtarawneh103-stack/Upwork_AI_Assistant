@@ -467,9 +467,15 @@ function App() {
     setProposalBusy(true);
     setWorkspaceMessage("تم الضغط على توليد المسودة. جارٍ إرسال تفاصيل الوظيفة إلى Gemini...");
     try {
+      if (!proposalUpworkJobId) {
+        throw new Error("اختر وظيفة محفوظة في سجل Upwork وبوصف كامل قبل توليد العرض.");
+      }
       const result = await apiRequest("/api/v1/ai/draft-proposal", {
         method: "POST",
-        body: JSON.stringify({ title: proposalTitle, description: proposalDescription })
+        body: JSON.stringify({
+          upwork_job_id: proposalUpworkJobId,
+          additional_direction: proposalDescription
+        })
       });
       setProposalEnglish(result.draft_en || result.draft_for_review || "");
       setProposalArabic(result.draft_ar || "");
@@ -677,7 +683,15 @@ function App() {
   }
 
   async function analyzeOpportunity(item, key) {
-    const jobId = String(item?.id || item?.job_id || "");
+    const jobId = String(item?.upwork_job_id || "");
+    if (!jobId) {
+      setOpportunityAnalysis((current) => ({
+        ...current,
+        [key]: "يتطلب التحليل وظيفة محفوظة في سجل Upwork معرّفها الأصلي؛ لا يمكن استخدام سجل محلي غير مرتبط."
+      }));
+      setWorkspaceMessage("لم يُرسل أي نص إلى Gemini: الوظيفة غير مرتبطة بسجل Upwork المحفوظ.");
+      return;
+    }
     const savedRecord = [...savedOpportunities, ...ignoredOpportunities].find((row) => String(row.external_job_id) === jobId);
     const description = getJobDescription(item) || getJobDescription(savedRecord);
     if (!description.trim()) {
@@ -694,7 +708,7 @@ function App() {
     try {
       const result = await apiRequest("/api/v1/ai/analyze-opportunity", {
         method: "POST",
-        body: JSON.stringify({ title: item.title || "وظيفة على Upwork", description })
+        body: JSON.stringify({ upwork_job_id: jobId })
       });
       const answer = result.analysis_ar || result.analysis || "";
       if (!answer.trim()) throw new Error("استجاب الخادم دون إرجاع نص التحليل.");
@@ -788,7 +802,7 @@ function App() {
     setProposalTitle(item.title || "Upwork opportunity");
     setProposalUpworkJobId(item?.upwork_job_id || null);
     setProposalEditorOpen(true);
-    setProposalDescription(description);
+    setProposalDescription("");
     setProposalEnglish("");
     setProposalArabic("");
     setWorkspaceMessage("نُقلت بيانات الوظيفة إلى صفحة عروض التقديم. أنشئ المسودة وراجعها قبل حفظها؛ لن تُرسل إلى Upwork.");
@@ -1545,11 +1559,11 @@ function App() {
                     <option value="draft">مسودة</option><option value="review">قيد المراجعة</option><option value="approved">جاهز داخلياً</option><option value="withdrawn">مسحوب</option>
                   </select></label>
                   <div className="proposal-toolbar-actions">
-                    <button type="button" className="secondary-button proposal-ai-button" onClick={generateProposalDraft} disabled={!session || proposalBusy || !proposalTitle.trim() || !proposalDescription.trim()}>{proposalBusy ? <><span className="proposal-spinner"></span> جارٍ التوليد</> : "✦ توليد بمساعدة AI"}</button>
+                    <button type="button" className="secondary-button proposal-ai-button" onClick={generateProposalDraft} disabled={!session || proposalBusy || !proposalTitle.trim() || !proposalUpworkJobId}>{proposalBusy ? <><span className="proposal-spinner"></span> جارٍ التوليد</> : "✦ توليد بمساعدة AI"}</button>
                     <button type="submit" className="primary-button" disabled={!session}>{proposalEditingId ? "حفظ التعديلات" : "حفظ المسودة"}</button>
                   </div>
                 </div>
-                <label className="proposal-context-field"><span>وصف الوظيفة الأصلي / سياق التوجيه</span><textarea value={proposalDescription} onChange={(e) => setProposalDescription(e.target.value)} placeholder="أضف وصف الوظيفة الأصلي أو توجيهات خاصة لتوليد العرض..." rows="4" /></label>
+                <label className="proposal-context-field"><span>توجيه إضافي للمساعد (اختياري)</span><textarea value={proposalDescription} onChange={(e) => setProposalDescription(e.target.value)} placeholder="أضف توجيهات خاصة لصياغة العرض. سيستخدم النظام الوصف الأصلي المحفوظ للوظيفة تلقائياً..." rows="4" /></label>
                 <div className="proposal-language-tabs" role="tablist" aria-label="لغة العرض"><button type="button" className={proposalMobileTab === "english" ? "active" : ""} onClick={() => setProposalMobileTab("english")}>English Proposal</button><button type="button" className={proposalMobileTab === "arabic" ? "active" : ""} onClick={() => setProposalMobileTab("arabic")}>الترجمة العربية</button></div>
                 <div className="proposal-language-grid">
                   <section className={`proposal-language-card proposal-english-card ${proposalMobileTab === "english" ? "mobile-active" : ""}`}>
