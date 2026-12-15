@@ -14,6 +14,10 @@ class JobReadError(RuntimeError):
 def _parse_json_candidate(candidate: str) -> Any:
     """Parse plain JSON or JSON text escaped as a string, without repairing truncation."""
     current = candidate.strip()
+    # Let decode_mcp_response strip a Codex/agent preface before attempting
+    # escape-layer decoding; wrapping prose plus JSON can mask the real object.
+    if current and current[0] not in '{["':
+        raise JobReadError("The response contains a non-JSON preface.")
     last_error: Exception | None = None
     # Each pass either parses a JSON value or decodes exactly one string-escaping
     # layer. Wrapping preserves escaped quotes inside descriptions, unlike a
