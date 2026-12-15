@@ -157,6 +157,59 @@ def _supabase_rest_request(method: str, path: str, token: str, *, params: dict |
     return response.json()
 
 
+def _supabase_service_role_request(
+    method: str,
+    path: str,
+    *,
+    json_body: dict | None = None,
+    prefer: str | None = None,
+) -> Any:
+    """Call privileged Supabase operations from the API server only."""
+    project_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    service_role_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not project_url or not service_role_key:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "supabase_service_role_not_configured",
+                "message": "Server configuration is incomplete: set SUPABASE_SERVICE_ROLE_KEY in the Render API service environment.",
+            },
+        )
+    headers = {
+        "apikey": service_role_key,
+        "Authorization": f"Bearer {service_role_key}",
+        "Content-Type": "application/json",
+    }
+    if prefer:
+        headers["Prefer"] = prefer
+    try:
+        response = httpx.request(
+            method,
+            f"{project_url}/rest/v1/{path}",
+            headers=headers,
+            json=json_body,
+            timeout=15.0,
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "database_unavailable", "message": "Could not reach the Supabase database using the server service connection."},
+        ) from exc
+    if response.status_code in (401, 403):
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "service_role_access_denied", "message": "Supabase rejected the server service-role request. Verify SUPABASE_SERVICE_ROLE_KEY in Render."},
+        )
+    if response.status_code >= 400:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "database_request_failed", "message": "The privileged Supabase database operation failed."},
+        )
+    if response.status_code == 204 or not response.content:
+        return None
+    return response.json()
+
+
 class SavedSearchCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     filters: dict[str, Any] = Field(default_factory=dict)
@@ -540,9 +593,11 @@ def finish_agent_job(
         try:
             normalized = normalize_upwork_jobs(payload.result_payload)
             if normalized:
-                saved = _supabase_rest_request(
-                    "POST", "rpc/safe_upsert_upwork_jobs", token,
-                    json_body={"p_jobs": normalized},
+                # The end-user JWT was verified above; the owner ID is taken only
+                # from its signed subject claim, never from the submitted job payload.
+                saved = _supabase_service_role_request(
+                    "POST", "rpc/safe_upsert_upwork_jobs",
+                    json_body={"p_user_id": claims["sub"], "p_jobs": normalized},
                     prefer="return=representation",
                 )
                 sync_result["saved_count"] = len(saved) if isinstance(saved, list) else 0
