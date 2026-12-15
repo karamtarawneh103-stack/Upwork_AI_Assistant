@@ -577,7 +577,9 @@ function App() {
   }
 
   async function analyzeOpportunity(item, key) {
-    const description = getJobDescription(item);
+    const jobId = String(item?.id || item?.job_id || "");
+    const savedRecord = [...savedOpportunities, ...ignoredOpportunities].find((row) => String(row.external_job_id) === jobId);
+    const description = getJobDescription(item) || getJobDescription(savedRecord);
     if (!description.trim()) {
       setOpportunityAnalysis((current) => ({ ...current, [key]: "تعذّر بدء التحليل: لا يتوفر الوصف الأصلي لهذه الوظيفة." }));
       return;
@@ -655,7 +657,9 @@ function App() {
   }
 
   function prepareLiveJobProposal(item) {
-    const description = getJobDescription(item);
+    const jobId = String(item?.id || item?.job_id || item?.external_job_id || "");
+    const savedRecord = [...savedOpportunities, ...ignoredOpportunities].find((row) => String(row.external_job_id) === jobId);
+    const description = getJobDescription(item) || getJobDescription(savedRecord);
     if (!description.trim()) {
       setWorkspaceMessage("لا يتوفر وصف الوظيفة في البيانات المحفوظة. افتح الوظيفة على Upwork لاسترجاع التفاصيل؛ لن ننشئ عرضاً بمعلومات غير موثوقة.");
       return;
