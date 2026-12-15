@@ -1,6 +1,8 @@
+import json
 import unittest
 
 from job_search import JobReadError, JobSearchSession, decode_mcp_response, extract_job_page
+from mcp_adapter import CodexMCPAdapter
 
 
 class JobSearchTests(unittest.TestCase):
@@ -113,6 +115,37 @@ class CanonicalJobNormalizerTests(unittest.TestCase):
         })
         self.assertEqual(row["description_clean"], "")
         self.assertEqual(row["description_status"], "incomplete")
+
+
+class MCPAdapterResultTests(unittest.TestCase):
+    def test_extracts_raw_tool_result_not_assistant_summary(self):
+        result = {"content": [{"type": "text", "text": '{"jobs":[{"id":"real-1"}]}'}]}
+        events = [
+            {"type": "item.completed", "item": {
+                "type": "mcp_tool_call", "tool": "upwork.upwork__find_jobs",
+                "status": "completed", "result": result,
+            }},
+            {"type": "item.completed", "item": {
+                "type": "agent_message", "text": "The search found 10 jobs.",
+            }},
+        ]
+        raw = "\n".join(json.dumps(event) for event in events)
+        self.assertEqual(json.loads(CodexMCPAdapter._last_mcp_tool_result(raw, "find_jobs")), result)
+
+    def test_does_not_accept_an_assistant_summary_as_tool_result(self):
+        event = {"type": "item.completed", "item": {
+            "type": "agent_message", "text": "The search found 10 jobs.",
+        }}
+        raw = json.dumps(event)
+        self.assertEqual(CodexMCPAdapter._last_mcp_tool_result(raw, "find_jobs"), "")
+
+    def test_does_not_return_a_different_mcp_tool_result(self):
+        event = {"type": "item.completed", "item": {
+            "type": "mcp_tool_call", "tool": "upwork.upwork__list_accounts",
+            "status": "completed", "result": {"content": []},
+        }}
+        raw = json.dumps(event)
+        self.assertEqual(CodexMCPAdapter._last_mcp_tool_result(raw, "find_jobs"), "")
 
 
 if __name__ == "__main__":
