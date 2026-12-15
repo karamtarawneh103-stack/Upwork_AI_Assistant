@@ -27,10 +27,14 @@ def _parse_json_candidate(candidate: str) -> Any:
             value = json.loads(current)
         except json.JSONDecodeError as exc:
             last_error = exc
+            # Some MCP/Codex versions double-escape structural quotes without
+            # wrapping the document as a JSON string. Remove one layer at a time.
+            doubled_quote = "\\" + '"'
+            if doubled_quote in current:
+                current = current.replace(doubled_quote, "\"")
+                continue
             try:
-                # The source sometimes emits an unquoted JSON document with all
-                # its structural quotes escaped, e.g. {\"jobs\":[...]}. Decode
-                # it as the contents of a JSON string, one layer at a time.
+                # Decode an unquoted escaped JSON document as JSON string contents.
                 wrapped = '"' + current.replace("\r", r"\r").replace("\n", r"\n") + '"'
                 current = json.loads(wrapped)
             except (json.JSONDecodeError, TypeError) as nested_exc:
