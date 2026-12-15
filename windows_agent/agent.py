@@ -193,7 +193,8 @@ def poll_search_jobs(
                 client, "PATCH", f"/api/v1/agent-jobs/{job_id}", token,
                 {"status": "completed", "result_payload": result_payload},
             )
-            print(f"Upwork {arguments.get(\"action\")} request {job_id} completed with a response from the configured MCP tool.")
+            action_name = arguments.get("action", "job")
+            print(f"Upwork {action_name} request {job_id} completed with a response from the configured MCP tool.")
         except Exception as exc:
             api_request(
                 client, "PATCH", f"/api/v1/agent-jobs/{job_id}", token,
