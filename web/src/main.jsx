@@ -78,7 +78,7 @@ function formatProposalCount(value) {
   return localized.includes("+") ? `${localized} عرض` : `${localized} عرضاً`;
 }
 function getStableJobId(item) {
-  return String(item?.id || item?.job_id || item?.external_job_id || item?.url || item?.job_url || item?.link || "");
+  return String(item?.upwork_job_id || item?.id || item?.job_id || item?.external_job_id || item?.url || item?.job_url || item?.link || "");
 }
 
 function App() {
@@ -141,6 +141,13 @@ function App() {
   const [selectedAgentDeviceId, setSelectedAgentDeviceId] = useState("");
   const [agentSearchQuery, setAgentSearchQuery] = useState("");
   const [agentJobBusy, setAgentJobBusy] = useState(false);
+  const [upworkJobs, setUpworkJobs] = useState([]);
+  const [upworkJobsLoading, setUpworkJobsLoading] = useState(false);
+  const [jobFilters, setJobFilters] = useState({
+    published_within_hours: "", proposals_max: "", client_verified: "",
+    min_client_rating: "", budget_type: "", min_budget: "",
+    interested_only: false, include_ignored: false, preset: "", sort_by: "newest"
+  });
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -224,6 +231,47 @@ function App() {
     return body;
   }
 
+  async function loadUpworkJobs() {
+    if (!session?.access_token) { setUpworkJobs([]); return; }
+    setUpworkJobsLoading(true);
+    try {
+      const params = new URLSearchParams();
+      Object.entries(jobFilters).forEach(([key, value]) => {
+        if (value !== "" && value !== null && value !== undefined && value !== false) params.set(key, String(value));
+      });
+      const rows = await apiRequest("/api/v1/upwork-jobs?" + params.toString());
+      setUpworkJobs(Array.isArray(rows) ? rows : []);
+    } catch (error) {
+      setWorkspaceMessage("تعذر قراءة الوظائف المحفوظة محلياً: " + error.message);
+    } finally { setUpworkJobsLoading(false); }
+  }
+
+  async function updateUpworkJob(item, updates) {
+    try {
+      await apiRequest("/api/v1/upwork-jobs/" + encodeURIComponent(item.upwork_job_id), {
+        method: "PATCH", body: JSON.stringify(updates)
+      });
+      await loadUpworkJobs();
+      setWorkspaceMessage("تم حفظ التغيير في بياناتك المحلية دون تعديل بيانات Upwork.");
+    } catch (error) { setWorkspaceMessage("تعذر حفظ التغيير: " + error.message); }
+  }
+
+  async function fetchFullJobDetails(item) {
+    if (!selectedAgentDeviceId || !item?.upwork_job_id) {
+      setWorkspaceMessage("يلزم اختيار جهاز Windows متصل ومعرّف وظيفة صالح."); return;
+    }
+    setAgentJobBusy(true);
+    try {
+      await apiRequest("/api/v1/agent-jobs/details", {
+        method: "POST",
+        body: JSON.stringify({ device_id: selectedAgentDeviceId, job_id: item.upwork_job_id })
+      });
+      await refreshAgentJobs();
+      setWorkspaceMessage("أُرسل طلب جلب التفاصيل الكاملة لهذه الوظيفة عبر find_jobs.get. سيُحفظ الوصف فقط إذا كان الحالي فارغاً أو ناقصاً.");
+    } catch (error) { setWorkspaceMessage("تعذر طلب تفاصيل الوظيفة: " + error.message); }
+    finally { setAgentJobBusy(false); }
+  }
+
   function applyAgentJobs(rows) {
     const jobs = Array.isArray(rows) ? rows : [];
     setAgentJobs(jobs);
@@ -302,6 +350,9 @@ function App() {
 
   useEffect(() => { loadWorkspace(); }, [session?.access_token]);
 
+  // DB-first: page entry and filter changes read Supabase only; no Upwork request is issued here.
+  useEffect(() => { loadUpworkJobs(); }, [session?.access_token, jobFilters]);
+
   // Load decisions independently so an unrelated workspace/API failure cannot hide saved jobs.
   useEffect(() => {
     let active = true;
@@ -339,7 +390,10 @@ function App() {
         const response = await fetch(`${API_BASE_URL}/api/v1/agent-jobs`, {
           headers: { Authorization: `Bearer ${session.access_token}` }
         });
-        if (response.ok) applyAgentJobs(await response.json());
+        if (response.ok) {
+          applyAgentJobs(await response.json());
+          await loadUpworkJobs();
+        }
       } catch { /* Keep the last known state; manual refresh remains available. */ }
     }, 3000);
     return () => window.clearInterval(timer);
@@ -540,9 +594,8 @@ function App() {
     try {
       const rows = await apiRequest("/api/v1/agent-jobs");
       applyAgentJobs(rows || []);
-    } catch (error) {
-      setWorkspaceMessage(error.message);
-    }
+      await loadUpworkJobs();
+    } catch (error) { setWorkspaceMessage(error.message); }
   }
 
   async function createClient(event) {
@@ -976,18 +1029,28 @@ function App() {
     );
   }
 
-  const unifiedAgentJobs = agentJobs
-    .filter((job) => job.status === "completed")
-    .flatMap((job) => {
-      const result = parseAgentSearchResult(job);
-      return (Array.isArray(result?.jobs) ? result.jobs : []).map((item) => ({ job, item, result }));
-    })
-    .reduce((unique, entry) => {
-      const id = getStableJobId(entry.item);
-      if (!id || unique.some((saved) => getStableJobId(saved.item) === id)) return unique;
-      unique.push(entry);
-      return unique;
-    }, []);
+
+  const unifiedAgentJobs = upworkJobs.map((row) => {
+    const source = row.source_payload || {};
+    const clientSource = source.client && typeof source.client === "object" ? source.client : {};
+    const low = row.budget_min == null ? "" : "$" + row.budget_min;
+    const high = row.budget_max == null || row.budget_max === row.budget_min ? "" : "$" + row.budget_max;
+    const budgetText = [low, high].filter(Boolean).join("–") + (row.budget_type === "hourly" && (low || high) ? "/hr" : "");
+    const item = {
+      ...source, ...row, id: row.upwork_job_id, description: row.description_clean,
+      full_description: row.description_clean, published_date: row.published_at,
+      proposals_tier: row.proposals_label, budget: budgetText,
+      url: source.url || source.job_url || source.link,
+      client: { ...clientSource, payment_verified: row.client_verified,
+        rating: row.client_rating, total_reviews: row.client_reviews_count,
+        country: row.client_country,
+        verification_status: row.client_verified === true ? "verified" : row.client_verified === false ? "unverified" : clientSource.verification_status }
+    };
+    return { job: { id: row.upwork_job_id }, item, result: null };
+  });
+  const latestUpworkSync = upworkJobs.reduce((latest, row) =>
+    !latest || (row.last_synced_at && row.last_synced_at > latest) ? row.last_synced_at : latest, null);
+
   const latestAgentResult = agentJobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
   const latestAgentData = latestAgentResult ? parseAgentSearchResult(latestAgentResult) : null;
   return (
@@ -1201,10 +1264,32 @@ function App() {
             </select>
             <input value={agentSearchQuery} onChange={(event) => setAgentSearchQuery(event.target.value)} placeholder="كلمات البحث في Upwork" />
             <button className="primary-button" type="submit" disabled={!session || !selectedAgentDeviceId || agentJobBusy}>
-              {agentJobBusy ? "جارٍ إرسال الطلب..." : "إرسال بحث إلى الجهاز"}
+              {agentJobBusy ? "جارٍ الإرسال..." : "مزامنة / جلب وظائف جديدة"}
             </button>
             <button className="text-button" type="button" onClick={refreshAgentJobs} disabled={!session}>تحديث النتائج</button>
           </form>
+          <div className="upwork-db-filter-panel">
+            <div className="upwork-db-filter-heading">
+              <strong>الوظائف المحفوظة — قراءة مباشرة من قاعدة البيانات</strong>
+              <span>آخر تحديث من Upwork: {latestUpworkSync ? formatRelativeArabicDate(latestUpworkSync) : "لم تتم المزامنة بعد"}</span>
+            </div>
+            <div className="job-db-filter-grid">
+              <label className="field"><span>وقت النشر</span><select value={jobFilters.published_within_hours} onChange={(e) => setJobFilters((v) => ({ ...v, published_within_hours: e.target.value, preset: "" }))}><option value="">الكل</option><option value="2">آخر ساعتين</option><option value="24">آخر 24 ساعة</option><option value="72">آخر 3 أيام</option></select></label>
+              <label className="field"><span>عدد العروض</span><select value={jobFilters.proposals_max} onChange={(e) => setJobFilters((v) => ({ ...v, proposals_max: e.target.value, preset: "" }))}><option value="">الكل</option><option value="4">أقل من 5</option><option value="9">أقل من 10</option><option value="19">أقل من 20</option></select></label>
+              <label className="field"><span>توثيق العميل</span><select value={jobFilters.client_verified} onChange={(e) => setJobFilters((v) => ({ ...v, client_verified: e.target.value, preset: "" }))}><option value="">الكل</option><option value="true">موثّق فقط</option><option value="false">غير موثّق</option></select></label>
+              <label className="field"><span>تقييم العميل</span><select value={jobFilters.min_client_rating} onChange={(e) => setJobFilters((v) => ({ ...v, min_client_rating: e.target.value, preset: "" }))}><option value="">أي تقييم</option><option value="4.5">4.5 فأعلى</option></select></label>
+              <label className="field"><span>نوع الميزانية</span><select value={jobFilters.budget_type} onChange={(e) => setJobFilters((v) => ({ ...v, budget_type: e.target.value, preset: "" }))}><option value="">الكل</option><option value="hourly">بالساعة</option><option value="fixed">ثابت</option></select></label>
+              <label className="field"><span>الحد الأدنى للميزانية (USD)</span><input type="number" min="0" value={jobFilters.min_budget} onChange={(e) => setJobFilters((v) => ({ ...v, min_budget: e.target.value, preset: "" }))} placeholder="—" /></label>
+              <label className="field"><span>الترتيب</span><select value={jobFilters.sort_by} onChange={(e) => setJobFilters((v) => ({ ...v, sort_by: e.target.value }))}><option value="newest">الأحدث نشراً</option><option value="proposals">الأقل عروضاً</option><option value="budget">الأعلى ميزانية</option><option value="score">أعلى مؤشر فرصة</option></select></label>
+              <label className="job-db-check"><input type="checkbox" checked={jobFilters.interested_only} onChange={(e) => setJobFilters((v) => ({ ...v, interested_only: e.target.checked }))} /> المهتم بها فقط</label>
+              <label className="job-db-check"><input type="checkbox" checked={jobFilters.include_ignored} onChange={(e) => setJobFilters((v) => ({ ...v, include_ignored: e.target.checked }))} /> إظهار المتجاهلة</label>
+            </div>
+            <div className="saved-presets">
+              <button type="button" className="secondary-button" onClick={() => setJobFilters({ published_within_hours: "24", proposals_max: "14", client_verified: "true", min_client_rating: "", budget_type: "", min_budget: "", interested_only: false, include_ignored: false, preset: "golden", sort_by: "score" })}>🔥 فرص ذهبية</button>
+              <button type="button" className="secondary-button" onClick={() => setJobFilters({ published_within_hours: "", proposals_max: "", client_verified: "", min_client_rating: "", budget_type: "", min_budget: "", interested_only: false, include_ignored: false, preset: "large_projects", sort_by: "budget" })}>💰 مشاريع كبيرة</button>
+              <button type="button" className="text-button" onClick={() => setJobFilters({ published_within_hours: "", proposals_max: "", client_verified: "", min_client_rating: "", budget_type: "", min_budget: "", interested_only: false, include_ignored: false, preset: "", sort_by: "newest" })}>إعادة ضبط الفلاتر</button>
+            </div>
+          </div>
           <div className="agent-feed-status" aria-live="polite">
             <span className={`feed-status-dot ${opportunitySourceConnected ? "online" : "offline"}`}></span>
             <strong>{agentJobBusy ? "جارٍ تنفيذ البحث" : latestAgentResult ? "بحث Upwork · مكتمل" : "حالة البحث"}</strong>
@@ -1226,16 +1311,16 @@ function App() {
               {unifiedAgentJobs.map(({job,item,result}, index) => {
                 const url = item.url || item.job_url || item.link;
                 const decisionId = getStableJobId(item);
-                const decision = opportunityDecisions[decisionId];
+                const decision = item.user_status || opportunityDecisions[decisionId];
                 const client = item.client || {};
                 const skills = displayJobValue(item.skills);
                 const budget = displayJobValue(item.budget);
                 const description = getJobDescription(item);
-                const postedRaw = item.published_date || item.posted_at || item.created_at || item.created_on;
+                const postedRaw = item.published_at || item.published_date || item.posted_at || item.created_at || item.created_on;
                 const posted = formatRelativeArabicDate(postedRaw);
-                const proposals = formatProposalCount(item.proposals_tier || item.proposals || item.proposal_count);
-                const isVerified = client.payment_verified === true || client.is_payment_verified === true || /verified|payment verified|موثق|موثّق/i.test(String(client.verification_status || client.payment_verification_status || ""));
-                const actionKey = `live:${job.id}:${item.id || item.job_id || index}`;
+                const proposals = formatProposalCount(item.proposals_label || item.proposals_tier || item.proposals || item.proposal_count);
+                const isVerified = client.payment_verified === true || client.is_payment_verified === true || (!/unverified|غير موثق/i.test(String(client.verification_status || "")) && /verified|payment verified|موثق|موثّق/i.test(String(client.verification_status || client.payment_verification_status || "")));
+                const actionKey = `live:${job.id}:${item.upwork_job_id || item.id || item.job_id || index}`;
                 return <details className="agent-job-card agent-job-details" key={decisionId}>
                   <summary className="agent-job-summary">
                     <span className="agent-job-summary-main">
@@ -1257,23 +1342,24 @@ function App() {
                       {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
                     </div>
                     {description && <section className="agent-job-description"><h4>وصف الوظيفة الأصلي</h4><p>{description}</p></section>}
-                    {!description && <p className="agent-job-description-missing">لم يرسل مصدر Upwork الوصف الكامل لهذه الوظيفة. لم نعرض مقتطفاً أو ملخصاً على أنه الوصف الأصلي.</p>}
+                    {!description && <div className="agent-job-description-missing"><p>لم يرسل مصدر Upwork الوصف الكامل لهذه الوظيفة. لم نعرض مقتطفاً أو ملخصاً على أنه الوصف الأصلي.</p><button type="button" className="secondary-button" onClick={() => fetchFullJobDetails(item)} disabled={!selectedAgentDeviceId || agentJobBusy}>{agentJobBusy ? "جارٍ طلب التفاصيل..." : "جلب الوصف الكامل من Upwork"}</button></div>}
                     {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
                     {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
                     <div className="form-actions live-job-actions">
                       <button type="button" className="primary-button job-primary-action" onClick={() => { prepareLiveJobProposal(item); analyzeOpportunity(item, actionKey); }} disabled={!session || !decisionId || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل وإعداد عرض"}</button>
-                      <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "interested")} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم" : "مهتم"}</button>
-                      <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "ignored")} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
+                      <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "interested" })} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم" : "مهتم"}</button>
+                      <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "ignored" })} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
                       {url && <a className="decision-button job-open-link" href={url} target="_blank" rel="noreferrer">فتح على Upwork ↗</a>}
                     </div>
                     {decision === "interested" && <p className="decision-feedback">محفوظة في قائمة الوظائف المهتم بها.</p>}
                     {decision === "ignored" && <p className="decision-feedback muted">محفوظة في قائمة الوظائف المتجاهلة. يمكنك تغيير القرار.</p>}
+                    <label className="job-notes-field"><span>ملاحظاتك الخاصة</span><textarea defaultValue={item.notes || ""} rows="2" maxLength="10000" onBlur={(event) => { if (event.target.value !== (item.notes || "")) updateUpworkJob(item, { notes: event.target.value }); }} /></label>
                     {opportunityAnalysis[actionKey] && <div className="status-card"><p>{opportunityAnalysis[actionKey]}</p></div>}
                   </div>
                 </details>;
               })}
             </div>}
-            {unifiedAgentJobs.length === 0 && !agentJobs.some((job) => ["pending","running"].includes(job.status)) && <div className="task-empty"><strong>لا توجد وظائف معروضة بعد</strong><p>نفّذ بحثاً من الجهاز المسجّل لعرض النتائج الحقيقية هنا.</p></div>}
+            {unifiedAgentJobs.length === 0 && <div className="task-empty"><strong>{upworkJobsLoading ? "جارٍ قراءة الوظائف المحفوظة..." : "لا توجد وظائف محفوظة بعد"}</strong><p>اضغط زر المزامنة اليدوية لجلب وظائف حقيقية من Upwork، أو غيّر الفلاتر لعرض السجلات المحلية.</p></div>}
           </div>
           {(() => {
             const latest = agentJobs.find((job) => job.status === "completed" && parseAgentSearchResult(job));
