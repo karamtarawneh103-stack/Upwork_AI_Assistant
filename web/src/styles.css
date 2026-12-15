@@ -250,3 +250,77 @@ body{font-size:15px;line-height:1.75;color:#17263b}
   color:#2457a6;
   font-weight:500;
 }
+
+
+/* Focused RTL live-search workspace refinement */
+.sidebar{display:flex;flex-direction:column;min-height:100vh}
+.sidebar-account{margin-top:auto;padding:14px 12px 4px;border-top:1px solid #31445e;display:grid;gap:8px;min-width:0}
+.sidebar-account-top{display:flex;align-items:center;gap:8px;color:#edf4fb;font-size:13px}
+.sidebar-account-top .pulse{flex:0 0 7px}
+.sidebar-account p{margin:0;color:#c1cede;font-size:11px;line-height:1.65;overflow-wrap:anywhere}
+.sidebar-account-hint,.sidebar-account-message{font-size:10px;line-height:1.65;color:#b9c9d8;overflow-wrap:anywhere}
+.sidebar-auth-form{display:grid;gap:7px}
+.sidebar-auth-form input{width:100%;min-width:0;height:36px;padding:0 9px;border:1px solid #405672;border-radius:8px;background:#192c44;color:#fff;font:inherit;font-size:11px;outline:none}
+.sidebar-auth-form input::placeholder{color:#a9b8ca}
+.sidebar-auth-form input:focus{border-color:#57b5a4;box-shadow:0 0 0 2px #57b5a433}
+.sidebar-account-button{width:100%;min-height:36px;border:1px solid #4b988f;border-radius:8px;background:#287d75;color:#fff;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.sidebar-account-button:disabled{opacity:.6;cursor:wait}
+.sidebar-account-switch{border:0;background:transparent;color:#b8d9d4;font:inherit;font-size:10px;cursor:pointer;padding:4px}
+.topbar{margin-bottom:14px}
+.topbar-actions{display:flex;align-items:center;gap:10px}
+.gemini-icon-button{width:38px;height:38px;border:1px solid #cfe0dc;border-radius:11px;background:#edf6f4;color:#287d75;font-size:18px;cursor:pointer}
+.gemini-icon-button:disabled{opacity:.5;cursor:wait}
+.compact-workflow{display:flex;align-items:center;gap:10px;min-height:34px;margin:0 0 18px;padding:6px 14px;border:1px solid #dce5ed;border-radius:10px;background:#fff;color:#52677f}
+.compact-workflow span{display:flex;gap:6px;align-items:center;font-size:11px;white-space:nowrap}
+.compact-workflow b{color:#287d75;font-size:11px}
+.compact-workflow i{height:1px;flex:1;background:#dce5ed}
+.mcp-heading{margin:10px 0 10px}
+.mcp-heading-title{display:flex;align-items:center;gap:9px}
+.mcp-heading-title h2{margin:0}
+.info-tooltip{position:relative;display:inline-grid;place-items:center;width:19px;height:19px;border:1px solid #b8c9d8;border-radius:50%;color:#54718b;font-size:12px;font-weight:700;cursor:help}
+.info-tooltip>span{position:absolute;z-index:20;top:calc(100% + 9px);right:0;width:min(320px,80vw);padding:12px 14px;border:1px solid #dce5ed;border-radius:10px;background:#fff;color:#344b63;box-shadow:0 12px 30px #132b451c;font-size:12px;line-height:1.9;font-weight:400;visibility:hidden;opacity:0;transition:opacity .15s}
+.info-tooltip:hover>span,.info-tooltip:focus>span{visibility:visible;opacity:1}
+.agent-search-toolbar{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:12px;background:#fff;border:1px solid #dce4ed;border-radius:13px;box-shadow:0 5px 16px #19324c08}
+.agent-search-toolbar select{flex:0 0 210px;min-width:160px;height:44px;border:1px solid #d6e0ea;border-radius:9px;background:#fff;padding:0 10px;color:#1d3048;font:inherit;font-size:12px}
+.agent-search-toolbar input{flex:1 1 auto;min-width:100px;height:44px;border:1px solid #d6e0ea;border-radius:9px;padding:0 13px;font:inherit;font-size:13px;outline:none}
+.agent-search-toolbar input:focus,.agent-search-toolbar select:focus{border-color:#4c9f93;box-shadow:0 0 0 3px #4c9f931c}
+.agent-search-toolbar .primary-button{height:44px;white-space:nowrap}
+.agent-device-dot,.feed-status-dot{display:inline-block;flex:0 0 9px;width:9px;height:9px;border-radius:50%;background:#d59a47}
+.agent-device-dot.online,.feed-status-dot.online{background:#39a879;box-shadow:0 0 0 3px #39a87920}
+.agent-device-dot.offline,.feed-status-dot.offline{background:#d46c6c}
+.agent-device-dot.checking{background:#d59a47}
+.agent-feed-status{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:8px 0 12px;padding:9px 12px;border:1px solid #e0e8ef;border-radius:10px;background:#f9fbfd;color:#586b80;font-size:11px;line-height:1.6}
+.agent-feed-status strong{color:#243b55;font-size:12px}
+.agent-feed-status>span:nth-of-type(2){flex:1 1 220px}
+.feed-count{font-weight:700;color:#287d75;white-space:nowrap}
+.agent-history-dropdown{position:relative;margin-right:auto}
+.agent-history-dropdown summary{cursor:pointer;color:#3d647c;font-weight:700;white-space:nowrap}
+.agent-history-dropdown>div{position:absolute;z-index:10;top:calc(100% + 7px);left:0;min-width:220px;max-height:230px;overflow:auto;padding:8px 12px;border:1px solid #dce5ed;border-radius:10px;background:#fff;box-shadow:0 10px 25px #19324c18}
+.agent-history-dropdown p{margin:5px 0;color:#596d82;font-size:11px}
+.agent-job-history{margin-top:8px}
+.agent-job-details{border:1px solid #dce4ed;box-shadow:0 5px 16px #19324c07}
+.agent-job-summary-meta>span{display:inline-flex;align-items:center;gap:4px;border:1px solid #e1e8ef;border-radius:999px;background:#f4f7fa;padding:5px 9px;font-size:11px;color:#52657b}
+.agent-job-summary-meta>.job-budget{background:#edf6f4;border-color:#cfe3df;color:#216c63;font-weight:800}
+.agent-job-summary-meta>.verified-client{background:#eef5ff;border-color:#d5e3f7;color:#2762a3;font-weight:700}
+.job-primary-action{min-height:42px!important}
+.job-open-link{display:inline-flex;align-items:center;text-decoration:none}
+@media(max-width:900px){
+ .agent-search-toolbar{flex-wrap:wrap}
+ .agent-search-toolbar select{flex:1 1 180px}
+ .agent-search-toolbar input{flex:1 1 240px}
+}
+@media(max-width:700px){
+ .sidebar{position:relative;top:auto;height:auto;min-height:0;padding:12px 14px}
+ .sidebar-account{margin-top:12px;padding:10px 2px 0}
+ .sidebar-auth-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .sidebar-auth-form input,.sidebar-account-button{min-width:0}
+ .sidebar-auth-form .sidebar-account-button,.sidebar-auth-form .sidebar-account-switch{grid-column:1/-1}
+ .compact-workflow{gap:6px;padding:6px 8px;overflow:auto}
+ .compact-workflow span{font-size:10px}
+ .compact-workflow b{font-size:10px}
+ .agent-search-toolbar{display:grid;grid-template-columns:auto minmax(0,1fr)}
+ .agent-search-toolbar select,.agent-search-toolbar input,.agent-search-toolbar .primary-button,.agent-search-toolbar .text-button{grid-column:1/-1;width:100%;min-width:0}
+ .agent-device-dot{grid-column:1/-1}
+ .agent-feed-status{align-items:flex-start}
+ .agent-history-dropdown{margin-right:0}
+}
