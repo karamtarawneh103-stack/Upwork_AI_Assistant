@@ -50,16 +50,20 @@ begin
     if not exists (select 1 from pg_policies where schemaname='public' and tablename='upwork_jobs' and policyname='upwork_jobs_select_own') then
         create policy upwork_jobs_select_own on public.upwork_jobs for select to authenticated using (user_id = (select auth.uid()));
     end if;
-    if not exists (select 1 from pg_policies where schemaname='public' and tablename='upwork_jobs' and policyname='upwork_jobs_insert_own') then
-        create policy upwork_jobs_insert_own on public.upwork_jobs for insert to authenticated with check (user_id = (select auth.uid()));
-    end if;
+    drop policy if exists upwork_jobs_insert_own on public.upwork_jobs;
     if not exists (select 1 from pg_policies where schemaname='public' and tablename='upwork_jobs' and policyname='upwork_jobs_update_own') then
         create policy upwork_jobs_update_own on public.upwork_jobs for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
     end if;
 end
 $$;
 
-grant select, insert, update on public.upwork_jobs to authenticated;
+-- Authenticated clients may read their own rows and update only user-owned fields.
+-- Source-owned fields are writable only through the narrowly-scoped SECURITY DEFINER RPC.
+revoke insert, update on table public.upwork_jobs from public, anon, authenticated;
+grant select on public.upwork_jobs to authenticated;
+grant update (
+    user_status, notes, ai_analysis, ai_score, proposal_drafts, is_archived
+) on public.upwork_jobs to authenticated;
 
 -- This RPC deliberately accepts no user-owned fields. On conflict it can update
 -- only proposal competition metadata, last_synced_at, and a missing/incomplete
@@ -67,15 +71,31 @@ grant select, insert, update on public.upwork_jobs to authenticated;
 create or replace function public.safe_upsert_upwork_jobs(p_jobs jsonb)
 returns setof public.upwork_jobs
 language plpgsql
-security invoker
+security definer
 set search_path = public
 as $$
 begin
     if auth.uid() is null then
         raise exception 'Authentication required';
     end if;
-    if jsonb_typeof(p_jobs) <> 'array' then
+    if jsonb_typeof(p_jobs) is distinct from 'array' then
         raise exception 'p_jobs must be a JSON array';
+    end if;
+    if exists (
+        select 1
+        from jsonb_array_elements(p_jobs) as item(value)
+        where coalesce(item.value->>'description_status', 'missing')
+              not in ('full', 'incomplete', 'missing')
+    ) then
+        raise exception 'Invalid description_status';
+    end if;
+    if exists (
+        select 1
+        from jsonb_array_elements(p_jobs) as item(value)
+        where item.value->>'description_status' = 'full'
+          and nullif(trim(coalesce(item.value->>'description_clean', '')), '') is null
+    ) then
+        raise exception 'A full description must contain non-empty description_clean';
     end if;
 
     return query
@@ -155,4 +175,5 @@ begin
 end;
 $$;
 
+revoke all privileges on function public.safe_upsert_upwork_jobs(jsonb) from public, anon;
 grant execute on function public.safe_upsert_upwork_jobs(jsonb) to authenticated;
