@@ -55,18 +55,37 @@ function displayJobValue(value) {
   return "";
 }
 function getJobDescription(item) {
-  // Only accept fields that represent the source's full description.
-  // Summaries/snippets are deliberately excluded so they are never mislabeled as original.
+  // Accept only source fields known to contain the actual job body. Never promote
+  // snippets, previews, search highlights or generated summaries to "original".
   const candidates = [
     item?.full_description, item?.description, item?.description_text,
+    item?.content?.description, item?.job_description,
     item?.original_payload?.full_description, item?.original_payload?.description,
-    item?.original_payload?.description_text,
+    item?.original_payload?.description_text, item?.original_payload?.job_description,
+    item?.original_payload?.content?.description,
+    item?.original_payload?.data?.marketplaceJobPosting?.content?.description,
     item?.details?.full_description, item?.details?.description,
+    item?.details?.content?.description,
     item?.job?.full_description, item?.job?.description,
-    item?.data?.marketplaceJobPosting?.content?.description
+    item?.job?.content?.description,
+    item?.data?.marketplaceJobPosting?.content?.description,
+    item?.result_payload?.data?.marketplaceJobPosting?.content?.description
   ];
   const raw = candidates.find((value) => typeof value === "string" && value.trim()) || "";
   return sanitizeJobText(raw);
+}
+
+function mergeJobPayload(previous, incoming) {
+  if (!previous || typeof previous !== "object" || Array.isArray(previous)) return incoming;
+  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return previous;
+  const merged = { ...previous };
+  for (const [key, value] of Object.entries(incoming)) {
+    if (value === null || value === undefined || value === "") continue;
+    merged[key] = value && typeof value === "object" && !Array.isArray(value)
+      ? mergeJobPayload(previous[key], value)
+      : value;
+  }
+  return merged;
 }
 
 function sanitizeJobText(value) {
@@ -649,7 +668,11 @@ function App() {
     const savedRecord = [...savedOpportunities, ...ignoredOpportunities].find((row) => String(row.external_job_id) === jobId);
     const description = getJobDescription(item) || getJobDescription(savedRecord);
     if (!description.trim()) {
-      setOpportunityAnalysis((current) => ({ ...current, [key]: "تعذّر بدء التحليل: لا يتوفر الوصف الأصلي لهذه الوظيفة." }));
+      setOpportunityAnalysis((current) => ({
+        ...current,
+        [key]: "الوصف الكامل غير محفوظ لهذه الوظيفة؛ لم نرسل مقتطف البحث إلى Gemini. افتح الوظيفة من رابط Upwork، ثم شغّل مزامنة التفاصيل من جهاز Windows المتصل وأعد المحاولة."
+      }));
+      setWorkspaceMessage("تعذر التحليل لأن مصدر الوظائف لم يوفّر الوصف الكامل. لم يتم استخدام مقتطف أو بيانات تخمينية.");
       return;
     }
     setOpportunityBusy((current) => ({ ...current, [key]: true }));
@@ -698,14 +721,19 @@ function App() {
       return;
     }
     try {
+      const existing = [...savedOpportunities, ...ignoredOpportunities]
+        .find((row) => String(row.external_job_id) === String(externalJobId));
+      const preservedDescription = getJobDescription(item) || getJobDescription(existing) || existing?.description || "";
+      const preservedPayload = mergeJobPayload(existing?.original_payload || {}, item || {});
       const { data, error } = await supabase.from("opportunity_decisions").upsert({
         user_id: session.user.id,
         external_job_id: String(externalJobId),
-        title: item.title || "وظيفة على Upwork",
+        title: item.title || existing?.title || "وظيفة على Upwork",
         status,
-        job_url: item.url || item.job_url || item.link || null,
-        description: getJobDescription(item) || null,
-        original_payload: item
+        job_url: item.url || item.job_url || item.link || existing?.job_url || null,
+        // A partial refresh must never erase a previously captured full description.
+        description: preservedDescription || null,
+        original_payload: preservedPayload
       }, { onConflict: "user_id,external_job_id" })
         .select("external_job_id,title,status,job_url,description,original_payload,updated_at").single();
       if (error) throw error;
@@ -1071,7 +1099,7 @@ function App() {
                   <div><strong>{item.title || "وظيفة على Upwork"}</strong><small>آخر تحديث: {item.updated_at ? new Date(item.updated_at).toLocaleString() : "غير متاح"}</small><small className="saved-opportunity-id">معرّف الوظيفة: {item.external_job_id}</small></div>
                   <div className="saved-opportunity-actions">
                     {item.job_url && <a className="decision-button" href={item.job_url} target="_blank" rel="noreferrer">فتح الوظيفة على Upwork ↗</a>}
-                    <button type="button" className="decision-button proposal-action" onClick={() => prepareLiveJobProposal({ id: item.external_job_id, title: item.title, url: item.job_url, description: getJobDescription(item) })} disabled={!item.description}>إعداد عرض لهذه الوظيفة</button>
+                    <button type="button" className="decision-button proposal-action" onClick={() => prepareLiveJobProposal({ id: item.external_job_id, title: item.title, url: item.job_url, description: getJobDescription(item) })} disabled={!getJobDescription(item) && !item.job_url}>إعداد عرض لهذه الوظيفة</button>
                     <button type="button" className="decision-button muted" onClick={() => saveLiveOpportunityDecision({ id: item.external_job_id, title: item.title, url: item.job_url, description: getJobDescription(item), original_payload: item.original_payload }, "ignored")}>نقل إلى المتجاهلة</button>
                   </div>
                 </article>)}</div>}
@@ -1274,7 +1302,7 @@ function App() {
                     {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
                     {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
                     <div className="form-actions live-job-actions">
-                      <button type="button" className="primary-button job-primary-action" onClick={() => { prepareLiveJobProposal(item); analyzeOpportunity(item, actionKey); }} disabled={!session || !description.trim() || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل وإعداد عرض"}</button>
+                      <button type="button" className="primary-button job-primary-action" onClick={() => { prepareLiveJobProposal(item); analyzeOpportunity(item, actionKey); }} disabled={!session || !decisionId || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل وإعداد عرض"}</button>
                       <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "interested")} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم" : "مهتم"}</button>
                       <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "ignored")} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
                       {url && <a className="decision-button job-open-link" href={url} target="_blank" rel="noreferrer">فتح على Upwork ↗</a>}
