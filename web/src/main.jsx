@@ -83,7 +83,8 @@ function App() {
   const [proposalDescription, setProposalDescription] = useState("");
   const [proposals, setProposals] = useState([]);
   const [workspaceMessage, setWorkspaceMessage] = useState("");
-  const [profile, setProfile] = useState({ display_name: "", experience_level: "", english_level: "", has_certifications: "", service_categories: "", skills: "", profile_summary_en: "", profile_summary_ar: "" });
+  const [profile, setProfile] = useState({ display_name: "", experience_level: "", english_level: "", has_certifications: "", service_categories: "", skills: "", profile_summary_en: "", profile_summary_ar: "", upwork_title: "", upwork_hourly_rate: "", upwork_profile_url: "", upwork_overview: "", portfolio_items: [] });
+  const [portfolioDraft, setPortfolioDraft] = useState({ title: "", role: "Full-Stack Developer", description: "", project_url: "", skills: "" });
   const [profileBusy, setProfileBusy] = useState(false);
   const [localOpportunities, setLocalOpportunities] = useState([]);
   const [localOpportunityTitle, setLocalOpportunityTitle] = useState("");
@@ -251,7 +252,12 @@ function App() {
         service_categories: (profileRow.service_categories || []).join(", "),
         skills: (profileRow.skills || []).join(", "),
         profile_summary_en: profileRow.profile_summary_en || "",
-        profile_summary_ar: profileRow.profile_summary_ar || ""
+        profile_summary_ar: profileRow.profile_summary_ar || "",
+        upwork_title: profileRow.upwork_profile?.title || "",
+        upwork_hourly_rate: profileRow.upwork_profile?.hourly_rate == null ? "" : String(profileRow.upwork_profile.hourly_rate),
+        upwork_profile_url: profileRow.upwork_profile?.profile_url || "",
+        upwork_overview: profileRow.upwork_profile?.overview || "",
+        portfolio_items: Array.isArray(profileRow.portfolio_items) ? profileRow.portfolio_items : []
       });
       const taskPairs = await Promise.all((projectRows || []).map(async (project) => [
         project.id, await apiRequest(`/api/v1/projects/${project.id}/tasks`)
@@ -279,6 +285,38 @@ function App() {
   }, [session?.access_token, agentJobs.some((job) => ["pending", "running"].includes(job.status))]);
 
 
+  function addPortfolioDraft(event) {
+    event.preventDefault();
+    const title = portfolioDraft.title.trim();
+    const description = portfolioDraft.description.trim();
+    if (!title || !description) {
+      setWorkspaceMessage("أدخل عنوان المشروع ووصفه قبل إضافته إلى المسودات.");
+      return;
+    }
+    if (title.length > 70 || portfolioDraft.role.trim().length > 100 || description.length > 600) {
+      setWorkspaceMessage("تحقق من الحدود: العنوان 70 حرفاً، الدور 100 حرف، والوصف 600 حرف.");
+      return;
+    }
+    const item = {
+      id: crypto.randomUUID(),
+      title,
+      role: portfolioDraft.role.trim(),
+      description,
+      project_url: portfolioDraft.project_url.trim(),
+      skills: portfolioDraft.skills.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 5),
+      status: "draft",
+      source: "user_prepared"
+    };
+    setProfile((current) => ({ ...current, portfolio_items: [...(current.portfolio_items || []), item] }));
+    setPortfolioDraft({ title: "", role: "Full-Stack Developer", description: "", project_url: "", skills: "" });
+    setWorkspaceMessage("أُضيف المشروع إلى مسودات معرض الأعمال. اضغط حفظ الملف المهني لحفظه في حسابك.");
+  }
+
+  function removePortfolioDraft(itemId) {
+    setProfile((current) => ({ ...current, portfolio_items: (current.portfolio_items || []).filter((item) => item.id !== itemId) }));
+    setWorkspaceMessage("أُزيل المشروع من المسودة المحلية. احفظ الملف المهني لتثبيت التغيير.");
+  }
+
   async function saveProfile(event) {
     event.preventDefault();
     setProfileBusy(true);
@@ -293,10 +331,18 @@ function App() {
           service_categories: profile.service_categories.split(",").map((x) => x.trim()).filter(Boolean),
           skills: profile.skills.split(",").map((x) => x.trim()).filter(Boolean),
           profile_summary_en: profile.profile_summary_en,
-          profile_summary_ar: profile.profile_summary_ar
+          profile_summary_ar: profile.profile_summary_ar,
+          upwork_profile: {
+            title: profile.upwork_title.trim(),
+            hourly_rate: profile.upwork_hourly_rate === "" ? null : Number(profile.upwork_hourly_rate),
+            profile_url: profile.upwork_profile_url.trim(),
+            overview: profile.upwork_overview,
+            skills: profile.skills.split(",").map((x) => x.trim()).filter(Boolean)
+          },
+          portfolio_items: profile.portfolio_items || []
         })
       });
-      setWorkspaceMessage("تم حفظ الملف المهني في حسابك.");
+      setWorkspaceMessage("تم حفظ بيانات الملف ومسودات معرض الأعمال داخل التطبيق. لم تُرسل تغييرات إلى Upwork.");
     } catch (error) { setWorkspaceMessage(error.message); }
     finally { setProfileBusy(false); }
   }
@@ -748,7 +794,7 @@ function App() {
         <nav aria-label="التنقل الرئيسي">
           <button type="button" className={activePage === "opportunities" ? "active" : ""} onClick={() => setActivePage("opportunities")}>⌕ <span>بحث Upwork المباشر</span></button>
           <button type="button" className={activePage === "filters" ? "active" : ""} onClick={() => setActivePage("filters")}>☷ <span>معايير البحث</span></button>
-          <button type="button" className={activePage === "profile" ? "active" : ""} onClick={() => setActivePage("profile")}>◎ <span>الملف المهني</span></button>
+          <button type="button" className={activePage === "profile" ? "active" : ""} onClick={() => setActivePage("profile")}>◎ <span>ملف Upwork ومعرض الأعمال</span></button>
           <button type="button" className={activePage === "proposals" ? "active" : ""} onClick={() => setActivePage("proposals")}>↗ <span>عروض التقديم</span></button>
           <button type="button" className={activePage === "projects" ? "active" : ""} onClick={() => setActivePage("projects")}>▤ <span>المشاريع</span></button>
           <button type="button" className={activePage === "tasks" ? "active" : ""} onClick={() => setActivePage("tasks")}>✓ <span>مركز المهام</span></button>
@@ -789,9 +835,26 @@ function App() {
         </section>
 
 
-        <section className="workspace-section" id="profile">
-          <div className="section-heading"><h2>الملف المهني الموثق</h2><p>أدخل الحقائق التي توافق على استخدامها في التحليل والعروض. لا تُضاف خبرات تلقائياً.</p></div>
-          <form className="auth-form" onSubmit={saveProfile}>
+        <section className="workspace-section profile-manager" id="profile">
+          <div className="section-heading">
+            <div><h2>إدارة ملف Upwork ومعرض الأعمال</h2><p>مساحة مركزية لإعداد بيانات ملفك ومسودات مشاريعك، مع حفظها في حسابك داخل التطبيق.</p></div>
+            <span className="source-tag">مسودات محفوظة داخل التطبيق</span>
+          </div>
+          <div className="profile-sync-notice">
+            <strong>حالة الاتصال بـ Upwork: غير مفعّل للكتابة</strong>
+            <p>يمكنك تجهيز التعديلات وحفظها هنا. لم يتم ربط صلاحية رسمية تسمح للتطبيق بتعديل ملف Upwork أو نشر المرفقات؛ لذلك لا نعرض هذه المسودات على أنها منشورة. اتصال Windows الحالي للقراءة فقط.</p>
+          </div>
+          <form className="auth-form profile-manager-form" onSubmit={saveProfile}>
+            <h3>بيانات ملف Upwork</h3>
+            <label className="field"><span>عنوان الملف (حتى 70 حرفاً)</span><input maxLength={70} value={profile.upwork_title} onChange={(e) => setProfile((p) => ({ ...p, upwork_title: e.target.value }))} placeholder="Full-Stack Developer | Python, SaaS & E-Commerce" /></label>
+            <div className="filters-grid">
+              <label className="field"><span>السعر بالساعة (USD)</span><input type="number" min="0" step="0.5" value={profile.upwork_hourly_rate} onChange={(e) => setProfile((p) => ({ ...p, upwork_hourly_rate: e.target.value }))} placeholder="40" /></label>
+              <label className="field"><span>رابط ملف Upwork</span><input type="url" value={profile.upwork_profile_url} onChange={(e) => setProfile((p) => ({ ...p, upwork_profile_url: e.target.value }))} placeholder="https://www.upwork.com/freelancers/..." /></label>
+            </div>
+            <label className="field"><span>نبذة Upwork بالإنجليزية</span><textarea rows="7" maxLength={5000} value={profile.upwork_overview} onChange={(e) => setProfile((p) => ({ ...p, upwork_overview: e.target.value }))} placeholder="Your Upwork overview..." /></label>
+            <label className="field"><span>المهارات (افصل بفواصل)</span><input value={profile.skills} onChange={(e) => setProfile((p) => ({ ...p, skills: e.target.value }))} placeholder="Python, Flask, FastAPI, PostgreSQL..." /></label>
+            <div className="profile-manager-divider"></div>
+            <h3>بياناتك المهنية المستخدمة في التحليل والعروض</h3>
             <input value={profile.display_name} onChange={(e) => setProfile((p) => ({ ...p, display_name: e.target.value }))} placeholder="الاسم المهني" />
             <div className="filters-grid">
               <label className="field"><span>مستوى الخبرة</span><select value={profile.experience_level} onChange={(e) => setProfile((p) => ({ ...p, experience_level: e.target.value }))}><option value="">غير محدد</option><option value="entry">مبتدئ</option><option value="intermediate">متوسط</option><option value="expert">خبير</option></select></label>
@@ -799,11 +862,34 @@ function App() {
               <label className="field"><span>هل لديك شهادات؟</span><select value={profile.has_certifications} onChange={(e) => setProfile((p) => ({ ...p, has_certifications: e.target.value }))}><option value="">غير محدد</option><option value="true">نعم</option><option value="false">لا</option></select></label>
             </div>
             <input value={profile.service_categories} onChange={(e) => setProfile((p) => ({ ...p, service_categories: e.target.value }))} placeholder="مجالات الخدمات، افصل بفواصل" />
-            <input value={profile.skills} onChange={(e) => setProfile((p) => ({ ...p, skills: e.target.value }))} placeholder="المهارات المثبتة، افصل بفواصل" />
-            <textarea rows="3" value={profile.profile_summary_en} onChange={(e) => setProfile((p) => ({ ...p, profile_summary_en: e.target.value }))} placeholder="Professional summary (English)" />
+            <textarea rows="3" value={profile.profile_summary_en} onChange={(e) => setProfile((p) => ({ ...p, profile_summary_en: e.target.value }))} placeholder="Professional facts for AI analysis (English)" />
             <textarea rows="3" value={profile.profile_summary_ar} onChange={(e) => setProfile((p) => ({ ...p, profile_summary_ar: e.target.value }))} placeholder="الملخص المهني بالعربية" />
-            <button className="secondary-button" type="submit" disabled={!session || profileBusy}>{profileBusy ? "جارٍ الحفظ..." : "حفظ الملف المهني"}</button>
+            <button className="secondary-button" type="submit" disabled={!session || profileBusy}>{profileBusy ? "جارٍ الحفظ..." : "حفظ بيانات الملف والمسودات في التطبيق"}</button>
           </form>
+
+          <div className="portfolio-manager">
+            <div className="section-heading"><div><h3>معرض الأعمال — مسودات المشاريع</h3><p>عنوان لا يتجاوز 70 حرفاً، دور حتى 100 حرف، وصف حتى 600 حرف، وبحد أقصى 5 مهارات لكل مشروع.</p></div></div>
+            <form className="auth-form" onSubmit={addPortfolioDraft}>
+              <label className="field"><span>عنوان المشروع</span><input maxLength={70} required value={portfolioDraft.title} onChange={(e) => setPortfolioDraft((p) => ({ ...p, title: e.target.value }))} placeholder="Project title" /></label>
+              <label className="field"><span>دورك في المشروع</span><input maxLength={100} value={portfolioDraft.role} onChange={(e) => setPortfolioDraft((p) => ({ ...p, role: e.target.value }))} placeholder="Full-Stack Developer" /></label>
+              <label className="field"><span>وصف المشروع (600 حرف كحد أقصى)</span><textarea rows="4" maxLength={600} required value={portfolioDraft.description} onChange={(e) => setPortfolioDraft((p) => ({ ...p, description: e.target.value }))} placeholder="Describe the work, your contribution, and the outcome." /></label>
+              <label className="field"><span>رابط المشروع (اختياري)</span><input type="url" value={portfolioDraft.project_url} onChange={(e) => setPortfolioDraft((p) => ({ ...p, project_url: e.target.value }))} placeholder="https://..." /></label>
+              <label className="field"><span>المهارات (حتى 5، مفصولة بفواصل)</span><input value={portfolioDraft.skills} onChange={(e) => setPortfolioDraft((p) => ({ ...p, skills: e.target.value }))} placeholder="Python, Flask, PostgreSQL" /></label>
+              <button className="secondary-button" type="submit">إضافة إلى المسودات</button>
+            </form>
+            <div className="portfolio-draft-list">
+              {(profile.portfolio_items || []).map((item) => <article className="portfolio-draft-card" key={item.id}>
+                <div><strong>{item.title}</strong><small>{item.role || "الدور غير محدد"} · مسودة داخل التطبيق</small><p>{item.description}</p>
+                  {item.project_url && <a href={item.project_url} target="_blank" rel="noreferrer">{item.project_url}</a>}
+                  {Array.isArray(item.skills) && <small>المهارات: {item.skills.join("، ")}</small>}
+                </div>
+                <button type="button" className="saved-delete" onClick={() => removePortfolioDraft(item.id)}>إزالة</button>
+              </article>)}
+              {(!profile.portfolio_items || profile.portfolio_items.length === 0) && <p className="empty-saved">لا توجد مسودات مشاريع محفوظة بعد.</p>}
+            </div>
+            <button type="button" className="primary-button" onClick={saveProfile} disabled={!session || profileBusy}>حفظ مسودات معرض الأعمال</button>
+            <p className="profile-manager-footnote">تنبيه: إضافة وصف أو رابط لا ترفع ملفات PDF والصور إلى Upwork. رفع المرفقات والنشر الخارجي يحتاجان مساراً رسمياً معتمداً من Upwork وموافقة صريحة قبل النشر.</p>
+          </div>
         </section>
 
         <section className="intro-card">
