@@ -382,3 +382,66 @@ def normalize_upwork_jobs(payload: Any) -> list[dict[str, Any]]:
     if isinstance(value, list):
         return [normalize_upwork_job(row) for row in value if isinstance(row, dict)]
     raise JobReadError("Upwork MCP did not return a job object or jobs list.")
+
+
+def enrich_search_payload_with_full_descriptions(payload: Any, adapter: Any) -> Any:
+    """Fetch missing original descriptions from Upwork without promoting snippets."""
+    if isinstance(payload, list):
+        rows = payload
+        parent = None
+    elif isinstance(payload, dict):
+        rows_key = next((key for key in ("jobs", "results", "items")
+                         if isinstance(payload.get(key), list)), None)
+        if rows_key is None:
+            return payload
+        rows = payload[rows_key]
+        parent = payload
+    else:
+        return payload
+
+    errors: list[dict[str, str]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        job_id = row.get("id") or row.get("job_id") or row.get("upwork_job_id")
+        if not job_id:
+            row["description_fetch_error"] = "Upwork search result did not include a job ID."
+            continue
+        try:
+            try:
+                current = normalize_upwork_job(row)
+                if current.get("description_status") == "full" and current.get("description_clean"):
+                    continue
+            except JobReadError:
+                pass
+            detail_result = adapter.call("find_jobs", {
+                "action": "get",
+                "params": {"id": str(job_id)},
+            })
+            if not getattr(detail_result, "ok", False):
+                raise JobReadError(getattr(detail_result, "error", "") or "Upwork detail lookup failed.")
+            detail_payload = decode_mcp_response(detail_result.text)
+            normalized = normalize_upwork_job(detail_payload)
+            data = detail_payload.get("data") if isinstance(detail_payload, dict) else None
+            data = data if isinstance(data, dict) else detail_payload
+            posting = data.get("marketplaceJobPosting") if isinstance(data, dict) else None
+            if not isinstance(posting, dict) and isinstance(detail_payload, dict):
+                posting = detail_payload.get("marketplaceJobPosting")
+            content = posting.get("content") if isinstance(posting, dict) else None
+            original = content.get("description") if isinstance(content, dict) else None
+            if normalized.get("description_status") != "full" or not isinstance(original, str) or not original.strip():
+                raise JobReadError("Upwork did not return a complete original job description.")
+            row.update({
+                "description": original,
+                "full_description": original,
+                "description_clean": normalized["description_clean"],
+                "description_status": "full",
+            })
+        except Exception as exc:
+            reason = str(exc)[:700]
+            row["description_fetch_error"] = reason
+            errors.append({"job_id": str(job_id), "reason": reason})
+
+    if errors and isinstance(parent, dict):
+        parent["detail_fetch_errors"] = errors
+    return rows if parent is None else parent
