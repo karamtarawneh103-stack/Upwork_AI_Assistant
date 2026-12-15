@@ -1189,6 +1189,10 @@ function App() {
             <span>{sourceMessage}</span>
             <span className="last-upwork-sync">آخر تحديث محفوظ: {latestUpworkSync ? formatRelativeArabicDate(latestUpworkSync) : "لا توجد مزامنة محفوظة"}</span>
           </div>
+          <p className="empty-saved" role="status">
+            حالة خادم التطبيق (API): {health === "ok" ? "يعمل ويمكن الوصول إليه" : health === "checking" ? "جارٍ فحص الاتصال..." : "غير متاح حالياً"}.
+            هذه الحالة مستقلة عن اتصال Upwork: قد يعمل التطبيق بينما يظل مصدر الوظائف غير معتمد.
+          </p>
           <p className="empty-saved">لن تحتاج إلى Windows Agent أو Chrome محلي. البحث المباشر سيُفعّل بعد اعتماد Upwork لاتصال سحابي تجاري ومصادقة OAuth الخاصة بالتطبيق. تبقى الوظائف المحفوظة وبيانات مساحة العمل متاحة.</p>
           <div className="upwork-db-filter-panel">
             <div className="upwork-db-filter-heading">
