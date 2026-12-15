@@ -107,7 +107,9 @@ class WindowsAgentTests(unittest.TestCase):
             adapter = FakeAdapter()
             result = enrich_search_results_with_details(
                 object(), "token", adapter, "org-1", "freelancer",
-                {"results": [{"id": "123", "title": "Saved job", "description_snippet": "preview"}]},
+                {"results": [{"id": "123", "title": "Saved job", "description_snippet": "preview",
+                              "description_truncated": True, "is_description_truncated": True,
+                              "is_truncated": True, "truncated": True}]},
             )
         self.assertEqual(adapter.calls, [])
         self.assertEqual(result["results"][0]["description"], "Already saved full text")
