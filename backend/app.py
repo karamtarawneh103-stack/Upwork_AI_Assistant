@@ -375,11 +375,13 @@ def create_agent_job(
     use_smart_recent = bool(payload.days_posted and not (payload.query and payload.query.strip()))
     if use_smart_recent:
         smart_params: dict[str, Any] = {"limit": 10, "mode": "most_recent", "days_posted": payload.days_posted}
-        for key in ("job_type", "experience_level", "rate_min", "rate_max", "duration", "workload",
-                    "location", "verified_payment_only", "cursor"):
+        for key in ("job_type", "experience_level", "budget_min", "budget_max", "rate_min", "rate_max",
+                    "duration", "workload", "location", "verified_payment_only", "proposals_max", "cursor"):
             value = getattr(payload, key)
             if value is not None and value != "":
                 smart_params[key] = value
+        if payload.skills:
+            smart_params["skills"] = [skill.strip() for skill in payload.skills if skill.strip()][:5]
         request_arguments = {"action": "smart_search", "params": smart_params}
     else:
         request_arguments = {"action": "search", "params": params}
