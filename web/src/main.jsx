@@ -545,7 +545,7 @@ function App() {
       if (proposalEditingId) {
         await apiRequest(`/api/v1/proposals/${proposalEditingId}`, {
           method: "PATCH",
-          body: JSON.stringify({ title: proposalTitle, cover_letter_en: proposalEnglish, cover_letter_ar: proposalArabic })
+          body: JSON.stringify({ title: proposalTitle, cover_letter_en: proposalEnglish, cover_letter_ar: proposalArabic, ...(proposalEditingId ? { status: "draft" } : {}) })
         });
       } else {
         await apiRequest("/api/v1/proposals", {
