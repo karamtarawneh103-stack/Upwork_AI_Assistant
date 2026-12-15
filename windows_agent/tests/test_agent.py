@@ -140,6 +140,7 @@ class WindowsAgentTests(unittest.TestCase):
             )
         self.assertEqual(adapter.calls, ["bad", "good"])
         self.assertEqual(result["results"][1]["description"], "Full original description from Upwork")
+        self.assertIn("description_fetch_error", result["results"][0])
         self.assertEqual(len(result["detail_fetch_errors"]), 1)
         self.assertEqual(result["detail_fetch_errors"][0]["job_id"], "bad")
         self.assertIn("403", result["detail_fetch_errors"][0]["reason"])
