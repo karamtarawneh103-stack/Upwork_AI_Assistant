@@ -23,33 +23,23 @@ def decode_mcp_response(text: str) -> Any:
     try:
         value = json.loads(candidate)
     except json.JSONDecodeError:
-        # Some Codex versions include a short preface. Find one complete JSON value,
-        # respecting strings and escapes instead of truncating at the first brace.
-        start = next((i for i, char in enumerate(candidate) if char in "[{"), None)
-        value = None
-        if start is not None:
-            opening = candidate[start]
-            closing = "]" if opening == "[" else "}"
-            depth, quoted, escaped, end = 0, False, False, None
-            for i in range(start, len(candidate)):
-                char = candidate[i]
-                if quoted:
-                    if escaped: escaped = False
-                    elif char == "\\": escaped = True
-                    elif char == '"': quoted = False
-                    continue
-                if char == '"': quoted = True
-                elif char in "[{": depth += 1
-                elif char in "]}":
-                    depth -= 1
-                    if depth == 0:
-                        end = i + 1
-                        break
-            if end is not None:
-                try: value = json.loads(candidate[start:end])
-                except json.JSONDecodeError: value = None
-        if value is None:
+        # Codex may prepend prose containing JSON-like fragments (for example "{}")
+        # before the actual MCP envelope. Try every opening token and select the
+        # largest complete JSON value instead of accepting the first tiny fragment.
+        decoder = json.JSONDecoder()
+        matches = []
+        for start, char in enumerate(candidate):
+            if char not in "[{":
+                continue
+            try:
+                parsed, end = decoder.raw_decode(candidate[start:])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, (dict, list)):
+                matches.append((end, parsed))
+        if not matches:
             raise JobReadError(f"Unexpected non-JSON response: {raw[:1200]}")
+        value = max(matches, key=lambda item: item[0])[1]
     return unwrap_mcp(value)
 
 
@@ -375,3 +365,5 @@ def normalize_upwork_jobs(payload: Any) -> list[dict[str, Any]]:
     if isinstance(value, list):
         return [normalize_upwork_job(row) for row in value if isinstance(row, dict)]
     raise JobReadError("Upwork MCP did not return a job object or jobs list.")
+
+[Shellway operation op_mxp9roj775079f81: completed · sha256 7333c9c5ab9bcda2… · WebSocket]
