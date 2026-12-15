@@ -83,3 +83,12 @@
 .main-content[data-page="opportunities"]>.saved-searches,
 .main-content[data-page="opportunities"]>.status-card:not(.global-status){display:none!important}
 .main-content[data-page="filters"]>:not(.topbar):not(.account-card):not(#opportunities):not(.filters-card):not(.saved-searches):not(.status-card):not(.global-status):not(footer){display:none!important}
+
+
+/* Independent task center */
+.main-content[data-page="tasks"]>:not(.topbar):not(.account-card):not(#task-center):not(.global-status):not(footer){display:none!important}
+.task-toolbar{display:flex;justify-content:space-between;align-items:end;gap:18px;background:#fff;border:1px solid #e7ebf1;border-radius:13px;padding:15px 18px;margin:16px 0}
+.task-toolbar .field{min-width:210px}.task-toolbar select,.task-card select{height:40px;border:1px solid #e1e6ed;border-radius:8px;padding:0 10px;background:#fff;font:inherit;font-size:12px;color:#25334a}
+.task-counts{display:flex;gap:8px;flex-wrap:wrap}.task-counts span{font-size:11px;color:#607047;background:#f3f8eb;border:1px solid #e5edd9;border-radius:20px;padding:7px 10px}
+.task-list{display:grid;gap:10px}.task-card{display:flex;justify-content:space-between;align-items:center;gap:18px;background:#fff;border:1px solid #e7ebf1;border-radius:13px;padding:16px 18px}.task-card-main{display:grid;gap:6px}.task-card-main strong{font-size:14px}.task-project,.task-card-main small{font-size:11px;color:#7b8798}.task-card-actions{display:flex;align-items:end;gap:10px}.task-card-actions .field{min-width:165px}.task-card-actions .secondary-button{height:40px}.task-empty{background:#fff;border:1px dashed #dce3eb;border-radius:14px;padding:30px;text-align:center}.task-empty strong{font-size:14px}.task-empty p{font-size:12px;color:#7b8798;line-height:1.8}.task-empty .secondary-button{height:40px}
+@media(max-width:700px){.task-toolbar,.task-card{align-items:stretch;flex-direction:column}.task-toolbar .field,.task-card-actions .field{min-width:0}.task-card-actions{align-items:stretch;flex-direction:column}.task-counts{gap:6px}}
