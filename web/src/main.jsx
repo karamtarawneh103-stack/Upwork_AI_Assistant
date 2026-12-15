@@ -58,7 +58,7 @@ function displayJobValue(value) {
 function formatRelativeArabicDate(value) {
   if (!value) return "";
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return sanitizeJobText(value);
+  if (Number.isNaN(date.getTime())) return String(value);
   const seconds = Math.round((date.getTime() - Date.now()) / 1000);
   const abs = Math.abs(seconds);
   const rtf = new Intl.RelativeTimeFormat("ar", { numeric: "auto" });
