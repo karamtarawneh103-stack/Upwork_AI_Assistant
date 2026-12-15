@@ -1438,7 +1438,7 @@ function App() {
           <span>Upwork AI Assistant · مساحة عمل ذكية بالتعاون بين الإنسان والذكاء الاصطناعي</span>
           <span className="footer-links">
             <a href="https://htst-d.web.app" target="_blank" rel="noreferrer">تصميم وتطوير HT STUDIO DESIGN ↗</a>
-            <a href="https://upwork-ai-assistant-web-pvoy.onrender.com" target="_blank" rel="noreferrer">زيارة Upwork AI Assistant ↗</a>
+            <a href="https://upwork-ai-assistant-web-new.onrender.com" target="_blank" rel="noreferrer">زيارة Upwork AI Assistant ↗</a>
           </span>
           <small>نسخة قيد التطوير · لا تُعرض وظائف افتراضية أو نتائج مختلقة.</small>
         </footer>
