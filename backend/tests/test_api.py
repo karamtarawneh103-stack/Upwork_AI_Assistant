@@ -458,13 +458,19 @@ class ApiFoundationTests(unittest.TestCase):
                     response = self.client.post(
                         "/api/v1/ai/draft-proposal",
                         headers={"Authorization": "Bearer user-token"},
-                        json={"upwork_job_id": "job-1"},
+                        json={"upwork_job_id": "job-1", "title": "Attacker title",
+                              "description": "Attacker snippet",
+                              "additional_direction": "Focus on data quality."},
                     )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["submitted"], "false")
         self.assertEqual(response.json()["draft_en"], "English proposal")
         self.assertEqual(response.json()["draft_ar"], "مسودة عربية")
         self.assertIn(profile_facts, generate.call_args.kwargs["user_input"])
+        self.assertIn("Build a script from saved source", generate.call_args.kwargs["user_input"])
+        self.assertIn("Focus on data quality.", generate.call_args.kwargs["user_input"])
+        self.assertNotIn("Attacker snippet", generate.call_args.kwargs["user_input"])
+        self.assertNotIn("Attacker title", generate.call_args.kwargs["user_input"])
 
     def test_ai_proposal_requires_saved_professional_profile(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
