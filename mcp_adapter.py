@@ -123,7 +123,7 @@ class CodexMCPAdapter:
         account_note = ("First call list_accounts. Continue only when exactly one eligible Freelancer account is returned. "
                         "If there are zero accounts, report that no eligible account is connected. If there is more than one, "
                         "do not choose one: stop and report that the user must select an account. For the single eligible "
-                        "account, pass both its org_uid and role with every subsequent tool call. Never guess either value "
+                        "account, pass its org_uid as an explicit argument when the tool schema requires it. Use role to confirm account context, but do not add role as an argument unless the tool schema defines it. Never guess either value "
                         "or include account identifiers in user-facing result text. "
                         if tool in {"find_jobs", "get_messages", "list_contracts", "list_milestones",
                                     "list_freelancer_proposals", "list_offers", "get_profile",
