@@ -185,3 +185,36 @@ button,input,select,textarea{font-family:inherit}
 .decision-group-heading h3{font-size:16px;color:#213750;margin:0}
 .decision-group-heading span{font-size:12px;color:#537064;background:#e8f3f0;border-radius:30px;padding:5px 11px}
 .decision-group .task-empty{padding:17px 20px}
+
+
+/* Readability pass: high-contrast content, comfortable Arabic typography. */
+:root{color:#17263b;background:#f4f7fb}
+body{font-size:15px;line-height:1.75;color:#17263b}
+.main-content{max-width:1600px}
+.agent-job-card{padding:22px 24px}
+.agent-job-card-top strong{font-size:17px;line-height:1.8}
+.agent-job-meta span{font-size:12px;color:#40536b;background:#edf2f7;border:1px solid #e1e8f0;padding:7px 10px}
+.agent-job-skills,.agent-client-rating{font-size:13px;color:#40536b;line-height:1.9}
+.agent-job-card .status-card{align-items:flex-start;background:#f7f9fc;border:1px solid #dce5ef;padding:20px 22px}
+.agent-job-card .status-card p{font-size:15px;line-height:2.05;color:#26384f;font-weight:500;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.agent-job-card .status-card strong{font-size:15px;color:#1c334d}
+.agent-job-card .live-job-actions{border-top:1px solid #e8edf3;padding-top:16px}
+.agent-job-card .decision-button,.agent-job-card .secondary-button{font-size:13px;min-height:44px;padding:10px 16px}
+.agent-job-entry{padding:20px}
+.agent-job-heading strong{font-size:15px}
+.agent-job-heading small{font-size:12px;color:#61738a}
+.agent-result-summary{padding:15px 18px}
+.agent-result-summary strong{font-size:14px}
+.agent-result-summary span{font-size:13px;color:#43566d}
+.site-footer{display:grid;gap:12px;justify-items:center;text-align:center;border-top:1px solid #dce4ed;padding:26px 12px 12px;margin-top:48px;color:#52647a;font-size:13px;line-height:1.8}
+.site-footer>span:first-child{font-weight:700;color:#253b55}
+.footer-links{display:flex;gap:12px 24px;justify-content:center;flex-wrap:wrap}
+.footer-links a{color:#246f69;text-decoration:none;font-weight:700;border-bottom:1px solid #b9d8d2;padding:3px 2px}
+.footer-links a:hover{color:#174e49;border-color:#246f69}
+.site-footer small{font-size:11px;color:#718198}
+@media(max-width:700px){
+ .agent-job-card{padding:16px}
+ .agent-job-card .status-card p{font-size:14px;line-height:1.95}
+ .site-footer{padding-top:20px}
+ .footer-links{flex-direction:column;gap:8px}
+}
