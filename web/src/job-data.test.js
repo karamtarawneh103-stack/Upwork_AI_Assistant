@@ -5,7 +5,7 @@ import { getJobDescription, mergeJobPayload } from "./job-data.js";
 test("reads the full description from supported Upwork response shapes", () => {
   const full = "Build and maintain the customer portal.";
   assert.equal(getJobDescription({ data: { marketplaceJobPosting: { content: { description: full } } } }), full);
-  assert.equal(getJobDescription({ original_payload: { details: { description: full } } }), "");
+  assert.equal(getJobDescription({ original_payload: { details: { description: full } } }), full);
   assert.equal(getJobDescription({ original_payload: { data: { marketplaceJobPosting: { content: { description: full } } } } }), full);
 });
 
