@@ -281,15 +281,27 @@ def normalize_upwork_job(job: dict[str, Any], fetched_at: str | None = None) -> 
     title = _first_value(job, ("title", "job_title"))
     if job_id in (None, "") or not isinstance(title, str) or not title.strip():
         raise JobReadError("Upwork job is missing its stable ID or title.")
-    description = _clean_description(_first_value(job, (
-        "full_description", "description", "description_text", "content.description",
-        "job_description", "details.description", "details.content.description",
+    full_description_value = _first_value(job, (
+        "full_description", "details.full_description",
+        "marketplaceJobPosting.full_description", "data.marketplaceJobPosting.full_description",
+    ))
+    description_value = full_description_value or _first_value(job, (
+        "description", "description_text", "content.description", "job_description",
+        "details.description", "details.content.description",
         "marketplaceJobPosting.content.description", "data.marketplaceJobPosting.content.description",
         "result_payload.data.marketplaceJobPosting.content.description",
-    )))
-    # A snippet is deliberately never promoted to description_clean.
-    snippet = _first_value(job, ("description_snippet", "snippet", "search_preview"))
-    description_status = "full" if description else ("incomplete" if snippet else "missing")
+    ))
+    description = _clean_description(description_value)
+    # Never persist or analyze a preview that the source marks as truncated.
+    snippet = _clean_description(_first_value(job, ("description_snippet", "snippet", "search_preview")))
+    status_hint = str(_first_value(job, ("description_status", "description_state")) or "").casefold()
+    truncated_flag = _first_value(job, ("description_truncated", "is_description_truncated", "is_truncated", "truncated"))
+    incomplete = truncated_flag is True or status_hint in {"incomplete", "truncated", "partial"}
+    if not full_description_value and snippet and description and snippet == description:
+        incomplete = True
+    if incomplete:
+        description = ""
+    description_status = "full" if description else ("incomplete" if incomplete or snippet else "missing")
     client = job.get("client") if isinstance(job.get("client"), dict) else {}
     client_verified_raw = _first_value(client, ("payment_verified", "is_payment_verified", "verified"))
     verification = str(_first_value(client, ("verification_status", "payment_verification_status")) or "").casefold()
