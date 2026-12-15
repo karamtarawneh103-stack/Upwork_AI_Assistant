@@ -21,8 +21,6 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishabl
 const supabase = supabaseUrl && supabaseAnonKey
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null;
-// This deployment is intentionally restricted to its single owner account.
-const OWNER_USER_ID = "fa29cf0c-00c8-4be5-81c6-ecbe96665aad";
 
 function readLocalSearches() {
   try {
@@ -74,16 +72,11 @@ function App() {
   const [sourceMessage, setSourceMessage] = useState("جارٍ التحقق من اتصال الخدمة...");
   const [loading, setLoading] = useState(false);
   const [session, setSession] = useState(null);
+  const [authMode, setAuthMode] = useState("signin");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
-  const [accountEmailDraft, setAccountEmailDraft] = useState("");
-  const [accountPasswordDraft, setAccountPasswordDraft] = useState("");
-  const [accountPasswordConfirm, setAccountPasswordConfirm] = useState("");
-  const [accountBusy, setAccountBusy] = useState(false);
-  const [accountMessage, setAccountMessage] = useState("");
-  const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [projects, setProjects] = useState([]);
   const [projectTitle, setProjectTitle] = useState("");
   const [projectDescription, setProjectDescription] = useState("");
@@ -160,34 +153,14 @@ function App() {
   useEffect(() => {
     if (!supabase) return undefined;
     let active = true;
-    supabase.auth.getSession().then(async ({ data, error }) => {
+    supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return;
       if (error) setAuthMessage(error.message);
-      const currentSession = data?.session || null;
-      if (currentSession?.user?.id && currentSession.user.id !== OWNER_USER_ID) {
-        await supabase.auth.signOut();
-        setSession(null);
-        setAuthMessage("هذا التطبيق مخصص للحساب الشخصي المصرح به فقط.");
-        return;
-      }
-      setSession(currentSession);
+      setSession(data?.session || null);
     });
-    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      if (nextSession?.user?.id && nextSession.user.id !== OWNER_USER_ID) {
-        setSession(null);
-        setAuthMessage("هذا التطبيق مخصص للحساب الشخصي المصرح به فقط.");
-        return;
-      }
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       setAuthMessage("");
-      if (event === "PASSWORD_RECOVERY") {
-        setPasswordRecovery(true);
-        setActivePage("account");
-        setAccountMessage("أدخل كلمة المرور الجديدة لتأكيد استعادة الحساب.");
-      }
-      if (event === "USER_UPDATED" && nextSession?.user?.email) {
-        setAccountEmailDraft(nextSession.user.email);
-      }
     });
     return () => {
       active = false;
@@ -491,37 +464,77 @@ function App() {
 
 
 
+    const waitForAgentJob = async (jobId, timeoutMs = 150000) => {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < timeoutMs) {
+      await new Promise((resolve) => window.setTimeout(resolve, 2500));
+      const jobs = await apiRequest('/api/v1/agent-jobs');
+      const current = (Array.isArray(jobs) ? jobs : []).find((job) => job.id === jobId);
+      if (current?.status === 'completed') return current;
+      if (current?.status === 'failed') throw new Error(current.error_message || 'فشل Windows Agent في تنفيذ بحث Upwork.');
+    }
+    throw new Error('انتهت مهلة انتظار Windows Agent. اترك نافذة الوكيل مفتوحة وتحقق من اتصالها ثم أعد البحث.');
+  };
+
   async function requestOpportunitySearch(searchFilters = filters) {
     if (!session?.access_token) {
-      setSourceMessage("سجّل الدخول أولاً. لا يلزم تثبيت أو تشغيل أي برنامج على جهازك.");
+      setSourceMessage('سجّل الدخول أولاً لتنفيذ البحث.');
       return false;
     }
     setSourceSearchBusy(true);
+    setOpportunitySourceConnected(false);
+    setSourceMessage('جارٍ التحقق من Windows Agent وإرسال طلب البحث إلى Upwork...');
     try {
-      const params = new URLSearchParams();
-      const mapping = {
-        q: "q", payment_type: "payment_type", experience_level: "experience_level",
-        min_budget: "min_budget", max_budget: "max_budget", skills: "skills",
-        posted_within_days: "posted_within_days", project_duration: "project_duration",
-        hours_per_week: "hours_per_week", client_country: "client_country",
-        min_client_hire_rate: "min_client_hire_rate", min_client_spend: "min_client_spend",
-        max_proposals: "max_proposals", contract_to_hire: "contract_to_hire", sort_by: "sort_by"
-      };
-      for (const [key, queryKey] of Object.entries(mapping)) {
-        const value = searchFilters[key];
-        if (value !== "" && value !== null && value !== undefined) params.set(queryKey, String(value));
+      const devices = await apiRequest('/api/v1/agent-devices');
+      const now = Date.now();
+      const activeDevices = (Array.isArray(devices) ? devices : [])
+        .filter((device) => !device.revoked_at && device.id && device.last_seen_at && (now - new Date(device.last_seen_at).getTime()) < 120000)
+        .sort((a, b) => new Date(b.last_seen_at) - new Date(a.last_seen_at));
+      if (!activeDevices.length) {
+        throw new Error('Windows Agent غير متصل حالياً. شغّل نافذة RUN_UPWORK_AGENT واتركها تعمل، ثم أعد البحث.');
       }
-      if (searchFilters.client_payment_verified !== "") {
-        params.set("client_payment_verified", String(searchFilters.client_payment_verified === "true"));
+      const payload = { device_id: activeDevices[0].id, include_full_details: true, mode: 'best_match' };
+      const textQuery = String(searchFilters.q || '').trim();
+      if (textQuery) payload.query = textQuery;
+      const skills = String(searchFilters.skills || '').split(',').map((value) => value.trim()).filter(Boolean).slice(0, 5);
+      if (skills.length) payload.skills = skills;
+      if (searchFilters.payment_type === 'hourly' || searchFilters.payment_type === 'fixed') payload.job_type = searchFilters.payment_type;
+      const experience = { entry: 'entry_level', intermediate: 'intermediate', expert: 'expert' }[searchFilters.experience_level];
+      if (experience) payload.experience_level = experience;
+      if (searchFilters.payment_type === 'hourly') {
+        if (searchFilters.min_budget !== '' && Number(searchFilters.min_budget) > 0) payload.rate_min = Number(searchFilters.min_budget);
+        if (searchFilters.max_budget !== '' && Number(searchFilters.max_budget) > 0) payload.rate_max = Number(searchFilters.max_budget);
+      } else {
+        if (searchFilters.min_budget !== '' && Number(searchFilters.min_budget) > 0) payload.budget_min = Number(searchFilters.min_budget);
+        if (searchFilters.max_budget !== '' && Number(searchFilters.max_budget) > 0) payload.budget_max = Number(searchFilters.max_budget);
       }
-      const result = await apiRequest("/api/v1/opportunities?" + params.toString());
-      if (Array.isArray(result)) {
-        await loadUpworkJobs();
-        setSourceMessage("اكتمل طلب البحث من مصدر الوظائف المعتمد.");
-      }
+      const duration = { less_than_month: 'less_than_1_month', one_to_three_months: '1_to_3_months', three_to_six_months: '3_to_6_months', more_than_six_months: 'more_than_6_months' }[searchFilters.project_duration];
+      if (duration) payload.duration = duration;
+      const workload = { less_than_30: 'part_time', '30_plus': 'full_time' }[searchFilters.hours_per_week];
+      if (workload) payload.workload = workload;
+      if (searchFilters.client_country) payload.location = String(searchFilters.client_country).trim().slice(0, 100);
+      if (searchFilters.client_payment_verified !== '') payload.verified_payment_only = searchFilters.client_payment_verified === 'true';
+      if (searchFilters.max_proposals !== '') payload.proposals_max = Number(searchFilters.max_proposals);
+      if (searchFilters.posted_within_days !== '') payload.days_posted = Number(searchFilters.posted_within_days);
+      const sort = { newest: 'recency', best_match: 'relevance', client_spend: 'client_total_charge' }[searchFilters.sort_by] || 'recency';
+      payload.sort = sort;
+      if (!textQuery && payload.days_posted) payload.mode = 'most_recent';
+      if (payload.budget_min != null && payload.budget_max != null && payload.budget_min > payload.budget_max) throw new Error('الحد الأدنى للميزانية أكبر من الحد الأعلى.');
+      if (payload.rate_min != null && payload.rate_max != null && payload.rate_min > payload.rate_max) throw new Error('الحد الأدنى للأجر أكبر من الحد الأعلى.');
+
+      const created = await apiRequest('/api/v1/agent-jobs', { method: 'POST', body: JSON.stringify(payload) });
+      const queued = Array.isArray(created) ? created[0] : created;
+      if (!queued?.id) throw new Error('لم يُرجع الخادم معرّف طلب البحث.');
+      setSourceMessage('تم إرسال البحث إلى Windows Agent. جارٍ انتظار نتائج Upwork الحقيقية...');
+      await waitForAgentJob(queued.id);
+      await loadUpworkJobs();
+      setOpportunitySourceConnected(true);
+      setSourceMessage('اكتمل البحث المباشر وحُفظت النتائج في قاعدة بيانات حسابك. تم تحديث قائمة الوظائف أدناه.');
+      setWorkspaceMessage('وصلت نتائج Upwork عبر Windows Agent وتم حفظها في قاعدة بيانات حسابك. لم يتم إرسال أي عروض أو تنفيذ إجراءات على Upwork.');
       return true;
     } catch (error) {
-      setSourceMessage(error.message || "مصدر Upwork السحابي غير متاح حالياً.");
+      setOpportunitySourceConnected(false);
+      setSourceMessage(error.message || 'تعذر تنفيذ البحث المباشر من Upwork.');
       return false;
     } finally {
       setSourceSearchBusy(false);
@@ -805,90 +818,27 @@ function App() {
     setAuthBusy(true);
     setAuthMessage("");
     try {
-      const result = await supabase.auth.signInWithPassword({
-        email: authEmail.trim(),
-        password: authPassword
-      });
+      const result = authMode === "signup"
+        ? await supabase.auth.signUp({
+            email: authEmail.trim(),
+            password: authPassword,
+            options: { data: { preferred_language: "ar" } }
+          })
+        : await supabase.auth.signInWithPassword({
+            email: authEmail.trim(),
+            password: authPassword
+          });
       if (result.error) throw result.error;
-      if (result.data?.user?.id !== OWNER_USER_ID) {
-        await supabase.auth.signOut();
-        throw new Error("هذا التطبيق مخصص للحساب الشخصي المصرح به فقط.");
+      if (authMode === "signup" && !result.data.session) {
+        setAuthMessage("تم إنشاء طلب التسجيل. افحص بريدك الإلكتروني لتأكيد الحساب، ثم سجّل الدخول.");
+      } else {
+        setAuthMessage(authMode === "signup" ? "تم إنشاء الحساب وتسجيل الدخول." : "تم تسجيل الدخول.");
       }
-      setAuthMessage("تم تسجيل الدخول.");
       setAuthPassword("");
     } catch (error) {
-      setAuthMessage(error.message || "تعذر تسجيل الدخول.");
+      setAuthMessage(error.message || "تعذر إتمام عملية الحساب.");
     } finally {
       setAuthBusy(false);
-    }
-  }
-
-  async function requestPasswordReset(event) {
-    event?.preventDefault();
-    if (!supabase) return;
-    const email = authEmail.trim();
-    if (!email) {
-      setAuthMessage("أدخل البريد الإلكتروني المرتبط بالحساب لإرسال رابط الاستعادة.");
-      return;
-    }
-    setAuthBusy(true);
-    setAuthMessage("");
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.origin
-      });
-      if (error) throw error;
-      setAuthMessage("إذا كان البريد مرتبطاً بحساب، فسيصلك رابط آمن لاستعادة كلمة المرور. افحص صندوق الوارد والرسائل غير المرغوب فيها.");
-    } catch (error) {
-      setAuthMessage(error.message || "تعذر إرسال رابط الاستعادة.");
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-
-  async function saveAccountEmail(event) {
-    event.preventDefault();
-    const email = accountEmailDraft.trim();
-    if (!email || email === session?.user?.email) {
-      setAccountMessage("أدخل بريداً إلكترونياً جديداً مختلفاً عن الحالي.");
-      return;
-    }
-    setAccountBusy(true);
-    setAccountMessage("");
-    try {
-      const { error } = await supabase.auth.updateUser({ email }, { emailRedirectTo: window.location.origin });
-      if (error) throw error;
-      setAccountMessage("أُرسل طلب تغيير البريد. افتح رسائل التأكيد الواردة إلى البريد الحالي والجديد لإكمال التغيير.");
-    } catch (error) {
-      setAccountMessage(error.message || "تعذر طلب تغيير البريد الإلكتروني.");
-    } finally {
-      setAccountBusy(false);
-    }
-  }
-
-  async function saveAccountPassword(event) {
-    event.preventDefault();
-    if (accountPasswordDraft.length < 8) {
-      setAccountMessage("يجب ألا تقل كلمة المرور عن 8 أحرف.");
-      return;
-    }
-    if (accountPasswordDraft !== accountPasswordConfirm) {
-      setAccountMessage("كلمتا المرور غير متطابقتين.");
-      return;
-    }
-    setAccountBusy(true);
-    setAccountMessage("");
-    try {
-      const { error } = await supabase.auth.updateUser({ password: accountPasswordDraft });
-      if (error) throw error;
-      setAccountPasswordDraft("");
-      setAccountPasswordConfirm("");
-      setPasswordRecovery(false);
-      setAccountMessage("تم تحديث كلمة المرور بنجاح.");
-    } catch (error) {
-      setAccountMessage(error.message || "تعذر تحديث كلمة المرور.");
-    } finally {
-      setAccountBusy(false);
     }
   }
 
@@ -979,7 +929,7 @@ function App() {
       return;
     }
     if (!session?.access_token) {
-      setSourceMessage("سجّل الدخول أولاً. لا يحتاج التطبيق إلى Windows Agent أو برنامج محلي.");
+      setSourceMessage("سجّل الدخول أولاً لتنفيذ البحث المباشر عبر Windows Agent.");
       return;
     }
     setLoading(true);
@@ -1035,15 +985,17 @@ function App() {
       <div className="auth-screen" dir="rtl">
         <section className="auth-panel">
           <div className="brand-mark">U<span>AI</span></div>
-          <span className="eyebrow">Upwork AI Assistant · حساب شخصي</span>
-          <h1>مرحباً بعودتك</h1>
-          <p>سجّل الدخول إلى مساحة العمل الخاصة بك. البريد الإلكتروني هو معرّف الحساب ووسيلة استعادة كلمة المرور.</p>
+          <span className="eyebrow">Upwork AI Assistant</span>
+          <h1>{authMode === "signup" ? "إنشاء حساب جديد" : "مرحباً بعودتك"}</h1>
+          <p>سجّل الدخول أولاً للوصول إلى مساحة العمل والبحث والنتائج.</p>
           <form className="auth-form auth-form-panel" onSubmit={authenticate}>
-            <input type="email" required autoComplete="username" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني المرتبط بالحساب" aria-label="البريد الإلكتروني المرتبط بالحساب" />
-            <input type="password" required minLength="8" autoComplete="current-password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="كلمة المرور" aria-label="كلمة المرور" />
-            <button className="primary-button" disabled={authBusy}>{authBusy ? "جارٍ التحقق..." : "تسجيل الدخول"}</button>
+            <input type="email" required autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني" />
+            <input type="password" required minLength="8" autoComplete={authMode === "signup" ? "new-password" : "current-password"} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="كلمة المرور" aria-label="كلمة المرور" />
+            <button className="primary-button" disabled={authBusy}>{authBusy ? "جارٍ التحقق..." : authMode === "signup" ? "إنشاء الحساب" : "تسجيل الدخول"}</button>
           </form>
-          <button type="button" className="text-button auth-switch" onClick={requestPasswordReset} disabled={authBusy}>نسيت كلمة المرور؟ أرسل رابط الاستعادة</button>
+          <button type="button" className="text-button auth-switch" onClick={() => { setAuthMode(authMode === "signup" ? "signin" : "signup"); setAuthMessage(""); }}>
+            {authMode === "signup" ? "لديك حساب؟ تسجيل الدخول" : "مستخدم جديد؟ إنشاء حساب"}
+          </button>
           {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
         </section>
       </div>
@@ -1087,13 +1039,18 @@ function App() {
           <button type="button" className={activePage === "tasks" ? "active" : ""} onClick={() => setActivePage("tasks")}>✓ <span>مركز المهام</span></button>
           <button type="button" className={activePage === "clients" ? "active" : ""} onClick={() => setActivePage("clients")}>♧ <span>العملاء والمحادثات</span></button>
           <button type="button" className={activePage === "local" ? "active" : ""} onClick={() => setActivePage("local")}>＋ <span>فرص مدخلة يدوياً</span></button>
-          <button type="button" className={activePage === "account" ? "active" : ""} onClick={() => { setActivePage("account"); setAccountEmailDraft(session?.user?.email || ""); setAccountMessage(""); }}>⚙ <span>إعدادات الحساب</span></button>
         </nav>
         <div className="sidebar-account" aria-label="حساب المستخدم">
-          <div className="sidebar-account-top"><span className="pulse"></span><strong>حسابك الشخصي</strong></div>
-          <p>{!supabase ? "إعداد الحساب غير مكتمل." : session?.user ? session.user.email : "سجّل الدخول للوصول إلى مساحة العمل."}</p>
-          {session?.user && <button type="button" className="sidebar-account-button" onClick={() => { setActivePage("account"); setAccountEmailDraft(session.user.email || ""); setAccountMessage(""); }}>إدارة الحساب</button>}
-          {session?.user && <button type="button" className="sidebar-account-switch" onClick={signOut}>تسجيل الخروج</button>}
+          <div className="sidebar-account-top"><span className="pulse"></span><strong>حساب المستخدم</strong></div>
+          <p>{!supabase ? "إعداد الحساب غير مكتمل." : session?.user ? session.user.email : "سجّل الدخول لمزامنة بياناتك."}</p>
+          {!supabase ? <small className="sidebar-account-hint">تحقق من إعداد اتصال الحساب.</small> :
+            !session?.user ? <form className="sidebar-auth-form" onSubmit={authenticate}>
+              <input type="email" required autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني" />
+              <input type="password" required minLength="8" autoComplete={authMode === "signup" ? "new-password" : "current-password"} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="كلمة المرور" aria-label="كلمة المرور" />
+              <button type="submit" className="sidebar-account-button" disabled={authBusy}>{authBusy ? "جارٍ التنفيذ..." : authMode === "signup" ? "إنشاء حساب" : "تسجيل الدخول"}</button>
+              <button type="button" className="sidebar-account-switch" onClick={() => { setAuthMode(authMode === "signup" ? "signin" : "signup"); setAuthMessage(""); }}>{authMode === "signup" ? "لديك حساب؟ دخول" : "إنشاء حساب جديد"}</button>
+            </form> :
+            <button type="button" className="sidebar-account-button" onClick={signOut}>تسجيل الخروج</button>}
           {authMessage && <small className="sidebar-account-message" role="status">{authMessage}</small>}
         </div>
       </aside>
@@ -1108,8 +1065,7 @@ function App() {
             proposals: "عروض التقديم ومسوداتها",
             projects: "إدارة المشاريع والمهام",
             clients: "العملاء والمحادثات",
-            local: "الفرص المدخلة يدوياً",
-            account: "إعدادات الحساب"
+            local: "الفرص المدخلة يدوياً"
           })[activePage]}</h1></div>
           <div className="topbar-actions">
             <button type="button" className="gemini-icon-button" onClick={testGeminiProvider} disabled={!session?.access_token || geminiTestBusy} title={geminiTestBusy ? "جارٍ اختبار Gemini" : "اختبار Gemini"} aria-label="اختبار Gemini">✦</button>
@@ -1118,43 +1074,6 @@ function App() {
 
         {workspaceMessage && activePage !== "proposals" && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
         {geminiTestMessage && <p className="status-card global-status" role="status">{geminiTestMessage}</p>}
-
-        <section className="workspace-section account-settings" id="account-settings">
-          <div className="section-heading">
-            <div><h2>إدارة بيانات الدخول</h2><p>حساب واحد خاص بك. لا توجد عضويات أو اشتراكات أو تسجيل مستخدمين من داخل التطبيق.</p></div>
-            <span className="source-tag">حساب شخصي</span>
-          </div>
-          <div className="account-settings-grid">
-            <form className="account-settings-card" onSubmit={saveAccountEmail}>
-              <h3>تغيير البريد الإلكتروني</h3>
-              <p>البريد الإلكتروني هو معرّف الدخول ووسيلة استعادة الحساب.</p>
-              <label className="field">
-                <span>البريد الإلكتروني الحالي</span>
-                <input value={session?.user?.email || ""} readOnly />
-              </label>
-              <label className="field">
-                <span>البريد الإلكتروني الجديد</span>
-                <input type="email" required autoComplete="email" value={accountEmailDraft} onChange={(e) => setAccountEmailDraft(e.target.value)} placeholder="أدخل البريد الجديد" />
-              </label>
-              <button className="primary-button" disabled={accountBusy}>تأكيد تغيير البريد</button>
-            </form>
-            <form className="account-settings-card" onSubmit={saveAccountPassword}>
-              <h3>{passwordRecovery ? "تعيين كلمة مرور جديدة" : "تغيير كلمة المرور"}</h3>
-              <p>{passwordRecovery ? "أدخل كلمة مرور جديدة لإكمال استعادة الحساب." : "اختر كلمة مرور قوية لا تقل عن 8 أحرف."}</p>
-              <label className="field">
-                <span>كلمة المرور الجديدة</span>
-                <input type="password" required minLength="8" autoComplete="new-password" value={accountPasswordDraft} onChange={(e) => setAccountPasswordDraft(e.target.value)} placeholder="8 أحرف على الأقل" />
-              </label>
-              <label className="field">
-                <span>تأكيد كلمة المرور</span>
-                <input type="password" required minLength="8" autoComplete="new-password" value={accountPasswordConfirm} onChange={(e) => setAccountPasswordConfirm(e.target.value)} placeholder="أعد كتابة كلمة المرور" />
-              </label>
-              <button className="primary-button" disabled={accountBusy}>{accountBusy ? "جارٍ الحفظ..." : "حفظ كلمة المرور"}</button>
-            </form>
-          </div>
-          {accountMessage && <p className="status-card account-feedback" role="status">{accountMessage}</p>}
-          <p className="account-security-note">لا يطلب التطبيق كلمة مرور Upwork ولا يخزنها. تغيير بريد الحساب قد يتطلب تأكيد الرسالة في البريد القديم والجديد.</p>
-        </section>
 
 
 
@@ -1309,8 +1228,13 @@ function App() {
             <strong>{opportunitySourceConnected ? "مصدر Upwork متصل" : "اتصال Upwork السحابي غير معتمد بعد"}</strong>
             <span>{sourceMessage}</span>
             <span className="last-upwork-sync">آخر تحديث محفوظ: {latestUpworkSync ? formatRelativeArabicDate(latestUpworkSync) : "لا توجد مزامنة محفوظة"}</span>
+            <button type='button' className='primary-button' onClick={() => requestOpportunitySearch(filters)} disabled={!session || sourceSearchBusy}>{sourceSearchBusy ? 'جارٍ البحث في Upwork...' : 'ابدأ البحث المباشر الآن'}</button>
           </div>
-          <p className="empty-saved">لن تحتاج إلى Windows Agent أو Chrome محلي. البحث المباشر سيُفعّل عند توفر وسيلة وصول مسموحة من Upwork وإعداد المصادقة اللازمة. تبقى الوظائف المحفوظة وبيانات مساحة العمل متاحة.</p>
+          <p className="empty-saved" role="status">
+            حالة خادم التطبيق (API): {health === "ok" ? "يعمل ويمكن الوصول إليه" : health === "checking" ? "جارٍ فحص الاتصال..." : "غير متاح حالياً"}.
+            هذه الحالة مستقلة عن اتصال Upwork: قد يعمل التطبيق بينما يظل مصدر الوظائف غير معتمد.
+          </p>
+          <p className="empty-saved">يعتمد البحث المباشر على Windows Agent الذي يتصل بحساب Upwork عبر OAuth الرسمي. اترك نافذة الوكيل مفتوحة أثناء البحث؛ ستصل النتائج الحقيقية إلى هذه القائمة وتُحفظ في حسابك. لا ينفّذ التطبيق تقديم عروض أو إجراءات كتابة على Upwork.</p>
           <div className="upwork-db-filter-panel">
             <div className="upwork-db-filter-heading">
               <strong>الوظائف المحفوظة — قراءة مباشرة من قاعدة البيانات</strong>
@@ -1559,7 +1483,7 @@ function App() {
           <span>Upwork AI Assistant · مساحة عمل ذكية بالتعاون بين الإنسان والذكاء الاصطناعي</span>
           <span className="footer-links">
             <a href="https://htst-d.web.app" target="_blank" rel="noreferrer">تصميم وتطوير HT STUDIO DESIGN ↗</a>
-            <a href="https://upwork-ai-assistant-web-new.onrender.com" target="_blank" rel="noreferrer">زيارة Upwork AI Assistant ↗</a>
+            <a href="https://upwork-ai-assistant-web-pvoy.onrender.com" target="_blank" rel="noreferrer">زيارة Upwork AI Assistant ↗</a>
           </span>
           <small>نسخة قيد التطوير · لا تُعرض وظائف افتراضية أو نتائج مختلقة.</small>
         </footer>
@@ -1569,3 +1493,5 @@ function App() {
 }
 
 createRoot(document.getElementById("root")).render(<App />);
+
+[Shellway operation op_mxp97oycd9c14f4c: completed · sha256 5c5c7bca215ce5a6… · WebSocket]
