@@ -91,6 +91,7 @@ function App() {
   const [localOpportunityDescription, setLocalOpportunityDescription] = useState("");
   const [opportunityAnalysis, setOpportunityAnalysis] = useState({});
   const [opportunityDecisions, setOpportunityDecisions] = useState({});
+  const [savedOpportunities, setSavedOpportunities] = useState([]);
   const [clients, setClients] = useState([]);
   const [clientName, setClientName] = useState("");
   const [selectedClientId, setSelectedClientId] = useState("");
@@ -201,6 +202,8 @@ function App() {
       setClients([]);
       setAgentDevices([]);
       setAgentJobs([]);
+      setSavedOpportunities([]);
+      setOpportunityDecisions({});
       setSelectedAgentDeviceId("");
       setProjectTasks({});
       return;
@@ -220,10 +223,12 @@ function App() {
       try {
         const { data: decisionRows, error: decisionError } = await supabase
           .from("opportunity_decisions")
-          .select("external_job_id,status")
+          .select("external_job_id,title,status,job_url,updated_at")
           .order("updated_at", { ascending: false });
         if (decisionError) throw decisionError;
-        setOpportunityDecisions(Object.fromEntries((decisionRows || []).map((row) => [row.external_job_id, row.status])));
+        const decisions = decisionRows || [];
+        setOpportunityDecisions(Object.fromEntries(decisions.map((row) => [row.external_job_id, row.status])));
+        setSavedOpportunities(decisions.filter((row) => row.status === "interested"));
       } catch (decisionError) {
         setWorkspaceMessage("تعذر تحميل قرارات الوظائف المحفوظة: " + decisionError.message);
       }
@@ -554,15 +559,19 @@ function App() {
       return;
     }
     try {
-      const { error } = await supabase.from("opportunity_decisions").upsert({
+      const { data, error } = await supabase.from("opportunity_decisions").upsert({
         user_id: session.user.id,
         external_job_id: String(externalJobId),
         title: item.title || "وظيفة على Upwork",
         status,
         job_url: item.url || item.job_url || item.link || null
-      }, { onConflict: "user_id,external_job_id" });
+      }, { onConflict: "user_id,external_job_id" })
+        .select("external_job_id,title,status,job_url,updated_at").single();
       if (error) throw error;
       setOpportunityDecisions((current) => ({ ...current, [String(externalJobId)]: status }));
+      setSavedOpportunities((current) => status === "interested"
+        ? [data, ...current.filter((row) => row.external_job_id !== data.external_job_id)]
+        : current.filter((row) => row.external_job_id !== String(externalJobId)));
       setWorkspaceMessage(status === "interested"
         ? "حُفظت الوظيفة ضمن الوظائف المهتم بها في حسابك."
         : "حُفظت الوظيفة ضمن الوظائف التي تجاهلتها في حسابك. يمكنك تغيير القرار لاحقاً.");
@@ -793,6 +802,7 @@ function App() {
         <div className="brand-copy"><strong>Upwork Assistant</strong><small>بيئة إنجاز المشاريع</small></div>
         <nav aria-label="التنقل الرئيسي">
           <button type="button" className={activePage === "opportunities" ? "active" : ""} onClick={() => setActivePage("opportunities")}>⌕ <span>بحث Upwork المباشر</span></button>
+          <button type="button" className={activePage === "saved" ? "active" : ""} onClick={() => setActivePage("saved")}>★ <span>الوظائف المهتم بها</span></button>
           <button type="button" className={activePage === "filters" ? "active" : ""} onClick={() => setActivePage("filters")}>☷ <span>معايير البحث</span></button>
           <button type="button" className={activePage === "profile" ? "active" : ""} onClick={() => setActivePage("profile")}>◎ <span>ملف Upwork ومعرض الأعمال</span></button>
           <button type="button" className={activePage === "proposals" ? "active" : ""} onClick={() => setActivePage("proposals")}>↗ <span>عروض التقديم</span></button>
@@ -808,6 +818,7 @@ function App() {
         <header className="topbar">
           <div><span className="eyebrow">مساحة العمل</span><h1>{({
             opportunities: "بحث Upwork المباشر والوظائف",
+            saved: "الوظائف المهتم بها",
             filters: "معايير البحث المتقدم",
             profile: "ملفك المهني",
             proposals: "عروض التقديم ومسوداتها",
@@ -834,6 +845,21 @@ function App() {
           {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
         </section>
 
+
+        <section className="workspace-section saved-opportunities" id="saved-opportunities">
+          <div className="section-heading">
+            <div><h2>الوظائف التي اخترت الاهتمام بها</h2><p>تُحمّل هذه القائمة من قاعدة بيانات حسابك، وتبقى متاحة حتى بعد إيقاف جهاز Windows أو انتهاء جلسة البحث.</p></div>
+            <span className="source-tag">{savedOpportunities.length} وظيفة محفوظة</span>
+          </div>
+          {savedOpportunities.length === 0 ? <div className="task-empty"><strong>لا توجد وظائف مهتم بها محفوظة حالياً.</strong><p>عند الضغط على «مهتم بهذه الوظيفة» في نتائج البحث المباشر، ستظهر هنا تلقائياً.</p></div> :
+            <div className="saved-opportunity-list">{savedOpportunities.map((item) => <article className="saved-opportunity-card" key={item.external_job_id}>
+              <div><strong>{item.title || "وظيفة على Upwork"}</strong><small>آخر تحديث: {item.updated_at ? new Date(item.updated_at).toLocaleString() : "غير متاح"}</small><small className="saved-opportunity-id">معرّف الوظيفة: {item.external_job_id}</small></div>
+              <div className="saved-opportunity-actions">
+                {item.job_url && <a className="decision-button" href={item.job_url} target="_blank" rel="noreferrer">فتح الوظيفة على Upwork ↗</a>}
+                <button type="button" className="decision-button muted" onClick={() => saveLiveOpportunityDecision({ id: item.external_job_id, title: item.title, url: item.job_url }, "ignored")}>إزالة من المهتم بها</button>
+              </div>
+            </article>)}</div>}
+        </section>
 
         <section className="workspace-section profile-manager" id="profile">
           <div className="section-heading">
