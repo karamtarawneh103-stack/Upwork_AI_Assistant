@@ -1310,7 +1310,7 @@ function App() {
             <span>{sourceMessage}</span>
             <span className="last-upwork-sync">آخر تحديث محفوظ: {latestUpworkSync ? formatRelativeArabicDate(latestUpworkSync) : "لا توجد مزامنة محفوظة"}</span>
           </div>
-          <p className="empty-saved">لن تحتاج إلى Windows Agent أو Chrome محلي. البحث المباشر سيُفعّل بعد اعتماد Upwork لاتصال سحابي تجاري ومصادقة OAuth الخاصة بالتطبيق. تبقى الوظائف المحفوظة وبيانات مساحة العمل متاحة.</p>
+          <p className="empty-saved">لن تحتاج إلى Windows Agent أو Chrome محلي. البحث المباشر سيُفعّل عند توفر وسيلة وصول مسموحة من Upwork وإعداد المصادقة اللازمة. تبقى الوظائف المحفوظة وبيانات مساحة العمل متاحة.</p>
           <div className="upwork-db-filter-panel">
             <div className="upwork-db-filter-heading">
               <strong>الوظائف المحفوظة — قراءة مباشرة من قاعدة البيانات</strong>
