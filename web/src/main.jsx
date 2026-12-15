@@ -1109,7 +1109,7 @@ device loading      if (profileRow) setProfile({
         <section className="workspace-section data-manager" id="data-management">
           <div className="section-heading">
             <div><h2>إدارة البيانات والأجهزة</h2><p>تحكم في الأجهزة المسجلة وبيانات مساحة العمل دون المساس بحساب الدخول أو الوظائف الأساسية.</p></div>
-            <button type="button" className="secondary-button" onClick={loadDataManagement} disabled={settingsBusy}>{settingsBusy ? "جارٍ التحديث..." : "تحديث القائمة"}</button>
+            <button type="button" className="secondary-button" onClick={() => { loadDataManagement(); setWorkspaceMessage("جارٍ تحديث بيانات الأجهزة والإعدادات..."); }} disabled={settingsBusy}>{settingsBusy ? "جارٍ التحديث..." : "تحديث القائمة"}</button>
           </div>
           {!session?.access_token ? <div className="task-empty">سجّل الدخول لإدارة بيانات حسابك.</div> : <>
             <div className="settings-panel">
@@ -1134,8 +1134,8 @@ device loading      if (profileRow) setProfile({
                 {Object.entries(dataCategoryLabels).map(([key, label]) => <label key={key}><input type="checkbox" checked={cleanupCategories.includes(key)} onChange={(event) => setCleanupCategories((current) => event.target.checked ? [...current, key] : current.filter((item) => item !== key))} disabled={settingsBusy}/> {label}</label>)}
               </div>
               <div className="settings-actions">
-                <button type="button" className="text-button" onClick={() => setCleanupCategories(Object.keys(dataCategoryLabels))} disabled={settingsBusy}>تحديد الكل</button>
-                <button type="button" className="text-button" onClick={() => setCleanupCategories([])} disabled={settingsBusy}>إلغاء التحديد</button>
+                <button type="button" className="text-button" onClick={() => { setCleanupCategories(Object.keys(dataCategoryLabels)); setWorkspaceMessage("تم تحديد جميع فئات البيانات للمراجعة؛ لم يُحذف أي شيء بعد."); }} disabled={settingsBusy}>تحديد الكل</button>
+                <button type="button" className="text-button" onClick={() => { setCleanupCategories([]); setWorkspaceMessage("تم إلغاء تحديد جميع الفئات؛ لم تتغير أي بيانات."); }} disabled={settingsBusy}>إلغاء التحديد</button>
                 <button type="button" className="danger-button" onClick={runDataCleanup} disabled={settingsBusy || !cleanupCategories.length}>{settingsBusy ? "جارٍ التنفيذ..." : "حذف الفئات المحددة"}</button>
               </div>
             </div>
