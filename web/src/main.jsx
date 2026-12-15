@@ -856,7 +856,7 @@ function App() {
     setAccountBusy(true);
     setAccountMessage("");
     try {
-      const { error } = await supabase.auth.updateUser({ email });
+      const { error } = await supabase.auth.updateUser({ email }, { emailRedirectTo: window.location.origin });
       if (error) throw error;
       setAccountMessage("أُرسل طلب تغيير البريد. افتح رسائل التأكيد الواردة إلى البريد الحالي والجديد لإكمال التغيير.");
     } catch (error) {
