@@ -504,14 +504,14 @@ class ApiFoundationTests(unittest.TestCase):
         mocked.json.return_value = [{"id": "verified-user", "experience_level": "expert"}]
         with patch("backend.app.verify_access_token", return_value=claims):
             with patch("backend.app.httpx.request", return_value=mocked) as request:
-                response = self.client.patch(
-                    "/api/v1/profile",
-                    headers={"Authorization": "Bearer user-token"},
-                    json={"experience_level": "expert", "id": "attacker-user"},
-                )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(request.call_args.kwargs["params"]["id"], "eq.verified-user")
-        self.assertNotIn("id", request.call_args.kwargs["json"])
+                    response = self.client.patch(
+                        "/api/v1/profile",
+                        headers={"Authorization": "Bearer user-token"},
+                        json={"experience_level": "expert", "id": "attacker-user"},
+                    )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(request.call_args.kwargs["params"]["id"], "eq.verified-user")
+            self.assertNotIn("id", request.call_args.kwargs["json"])
 
     def test_profile_rejects_unknown_experience_level(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
@@ -572,26 +572,26 @@ class ApiFoundationTests(unittest.TestCase):
         device_response.json.return_value = [{"id": "device-1"}]
         queued_response = Mock(status_code=201, content=b'[{"id":"queued-1"}]')
         queued_response.json.return_value = [{"id": "queued-1"}]
-        with patch("backend.app.verify_access_token", return_value=claims), \\
-             patch("backend.app.httpx.request", side_effect=[device_response, queued_response]) as request:
-            response = self.client.post(
-                "/api/v1/agent-jobs/details",
-                headers={"Authorization": "Bearer user-token"},
-                json={"device_id": "device-1", "job_id": "123456"},
-            )
-        self.assertEqual(response.status_code, 201)
-        payload = request.call_args_list[1].kwargs["json"]["request_payload"]
-        self.assertEqual(payload["tool"], "find_jobs")
-        self.assertEqual(payload["arguments"]["action"], "get")
-        self.assertEqual(payload["arguments"]["params"]["id"], "123456")
+        with patch("backend.app.verify_access_token", return_value=claims):
+            with patch("backend.app.httpx.request", side_effect=[device_response, queued_response]) as request:
+                response = self.client.post(
+                    "/api/v1/agent-jobs/details",
+                    headers={"Authorization": "Bearer user-token"},
+                    json={"device_id": "device-1", "job_id": "123456"},
+                )
+            self.assertEqual(response.status_code, 201)
+            payload = request.call_args_list[1].kwargs["json"]["request_payload"]
+            self.assertEqual(payload["tool"], "find_jobs")
+            self.assertEqual(payload["arguments"]["action"], "get")
+            self.assertEqual(payload["arguments"]["params"]["id"], "123456")
 
     def test_upwork_jobs_are_read_from_user_scoped_database_filters(self):
         claims = {"sub": "verified-user", "role": "authenticated"}
         rows = [{"upwork_job_id": "job-1", "user_status": "new"}]
         mocked = Mock(status_code=200, content=b'[{"upwork_job_id":"job-1","user_status":"new"}]')
         mocked.json.return_value = rows
-        with patch("backend.app.verify_access_token", return_value=claims), \\
-             patch("backend.app.httpx.request", return_value=mocked) as request:
+        with patch("backend.app.verify_access_token", return_value=claims):
+            with patch("backend.app.httpx.request", return_value=mocked) as request:
             response = self.client.get(
                 "/api/v1/upwork-jobs",
                 headers={"Authorization": "Bearer user-token"},
