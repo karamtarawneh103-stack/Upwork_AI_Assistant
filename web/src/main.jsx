@@ -512,7 +512,7 @@ function App() {
         three_to_six_months: "3_to_6_months",
         more_than_six_months: "more_than_6_months"
       };
-      const hourly = filters.payment_type === "hourly";
+      const effectiveJobType = filters.payment_type || (filters.project_duration ? "hourly" : (filters.min_budget || filters.max_budget) ? "fixed" : null);\n      const hourly = effectiveJobType === "hourly";
       const verified = filters.client_payment_verified === "true" ? true : null;
       const created = await apiRequest("/api/v1/agent-jobs", {
         method: "POST",
@@ -520,7 +520,7 @@ function App() {
           device_id: selectedAgentDeviceId,
           query: (queryOverride !== undefined ? queryOverride : agentSearchQuery).trim() || null,
           skills,
-          job_type: filters.payment_type || null,
+          job_type: effectiveJobType,
           experience_level: filters.experience_level === "entry" ? "entry_level" : filters.experience_level || null,
           budget_min: !hourly && filters.min_budget ? Number(filters.min_budget) : null,
           budget_max: !hourly && filters.max_budget ? Number(filters.max_budget) : null,
@@ -532,7 +532,7 @@ function App() {
           verified_payment_only: verified,
           proposals_max: filters.max_proposals ? Number(filters.max_proposals) : null,
           days_posted: !((queryOverride !== undefined ? queryOverride : agentSearchQuery).trim()) && filters.posted_within_days ? Number(filters.posted_within_days) : null,
-          sort: filters.sort_by === "newest" ? "recency" : filters.sort_by === "client_spend" ? "client_total_charge" : filters.sort_by === "best_match" ? "relevance" : null,
+          sort: filters.sort_by === "newest" ? "recency" : filters.sort_by === "client_spend" ? "client_total_charge" : filters.sort_by === "best_match" && !skills.length ? "relevance" : null,
           include_full_details: true,
           mode: "most_recent",
           cursor
@@ -883,9 +883,12 @@ function App() {
       setSourceMessage("الحد الأدنى للميزانية لا يمكن أن يتجاوز الحد الأعلى.");
       return;
     }
-    if (filters.payment_type === "hourly" && filters.min_budget && filters.max_budget &&
-        Number(filters.min_budget) > Number(filters.max_budget)) {
-      setSourceMessage("تحقق من نطاق السعر بالساعة.");
+    if (filters.project_duration && filters.payment_type === "fixed") {
+      setSourceMessage("مدة المشروع في مصدر Upwork تُطبّق على الوظائف بالساعة فقط. غيّر نوع الدفع إلى «بالساعة» أو أزل هذا القيد.");
+      return;
+    }
+    if (filters.project_duration && !filters.payment_type && (filters.min_budget || filters.max_budget)) {
+      setSourceMessage("لأن مدة المشروع تخص الوظائف بالساعة بينما الميزانية تخص السعر الثابت، اختر نوع الدفع أولاً حتى لا تُطبّق معايير متعارضة.");
       return;
     }
     if (!session?.access_token || !selectedAgentDeviceId) {
