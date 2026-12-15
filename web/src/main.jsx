@@ -54,6 +54,15 @@ function displayJobValue(value) {
   if (Array.isArray(value)) return value.map(displayJobValue).filter(Boolean).join("، ");
   return "";
 }
+function getJobDescription(item) {
+  const candidates = [
+    item?.description, item?.description_text, item?.summary, item?.description_snippet,
+    item?.original_payload?.description, item?.original_payload?.description_text,
+    item?.original_payload?.description_snippet, item?.details?.description,
+    item?.job?.description, item?.data?.marketplaceJobPosting?.content?.description
+  ];
+  return candidates.find((value) => typeof value === "string" && value.trim()) || "";
+}
 
 function App() {
   const [health, setHealth] = useState("checking");
@@ -568,7 +577,7 @@ function App() {
   }
 
   async function analyzeOpportunity(item, key) {
-    const description = item.description || item.description_text || item.summary || item.description_snippet || "";
+    const description = getJobDescription(item);
     if (!description.trim()) {
       setOpportunityAnalysis((current) => ({ ...current, [key]: "تعذّر بدء التحليل: لا يتوفر الوصف الأصلي لهذه الوظيفة." }));
       return;
@@ -625,7 +634,7 @@ function App() {
         title: item.title || "وظيفة على Upwork",
         status,
         job_url: item.url || item.job_url || item.link || null,
-        description: item.description || item.description_text || item.summary || item.description_snippet || null,
+        description: getJobDescription(item) || null,
         original_payload: item
       }, { onConflict: "user_id,external_job_id" })
         .select("external_job_id,title,status,job_url,description,original_payload,updated_at").single();
@@ -646,7 +655,7 @@ function App() {
   }
 
   function prepareLiveJobProposal(item) {
-    const description = item.description || item.description_text || item.summary || item.description_snippet || "";
+    const description = getJobDescription(item);
     if (!description.trim()) {
       setWorkspaceMessage("لا يتوفر وصف الوظيفة في البيانات المحفوظة. افتح الوظيفة على Upwork لاسترجاع التفاصيل؛ لن ننشئ عرضاً بمعلومات غير موثوقة.");
       return;
@@ -929,8 +938,8 @@ function App() {
                   <div><strong>{item.title || "وظيفة على Upwork"}</strong><small>آخر تحديث: {item.updated_at ? new Date(item.updated_at).toLocaleString() : "غير متاح"}</small><small className="saved-opportunity-id">معرّف الوظيفة: {item.external_job_id}</small></div>
                   <div className="saved-opportunity-actions">
                     {item.job_url && <a className="decision-button" href={item.job_url} target="_blank" rel="noreferrer">فتح الوظيفة على Upwork ↗</a>}
-                    <button type="button" className="decision-button proposal-action" onClick={() => prepareLiveJobProposal({ id: item.external_job_id, title: item.title, url: item.job_url, description: item.description || "" })} disabled={!item.description}>إعداد عرض لهذه الوظيفة</button>
-                    <button type="button" className="decision-button muted" onClick={() => saveLiveOpportunityDecision({ id: item.external_job_id, title: item.title, url: item.job_url, description: item.description, original_payload: item.original_payload }, "ignored")}>نقل إلى المتجاهلة</button>
+                    <button type="button" className="decision-button proposal-action" onClick={() => prepareLiveJobProposal({ id: item.external_job_id, title: item.title, url: item.job_url, description: getJobDescription(item) })} disabled={!item.description}>إعداد عرض لهذه الوظيفة</button>
+                    <button type="button" className="decision-button muted" onClick={() => saveLiveOpportunityDecision({ id: item.external_job_id, title: item.title, url: item.job_url, description: getJobDescription(item), original_payload: item.original_payload }, "ignored")}>نقل إلى المتجاهلة</button>
                   </div>
                 </article>)}</div>}
             </section>
@@ -1123,7 +1132,7 @@ function App() {
                           <button type="button" className="secondary-button" onClick={() => analyzeOpportunity(item, `live:${job.id}:${item.id || item.job_id || index}`)} disabled={!session || !!opportunityBusy[`live:${job.id}:${item.id || item.job_id || index}`]}>{opportunityBusy[`live:${job.id}:${item.id || item.job_id || index}`] ? "جارٍ التحليل بواسطة Gemini..." : "تحليل الوظيفة بواسطة Gemini"}</button>
                           <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "interested")} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم بهذه الوظيفة" : "مهتم بهذه الوظيفة"}</button>
                           <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "ignored")} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
-                          <button type="button" className="decision-button proposal-action" onClick={() => prepareLiveJobProposal(item)} disabled={!item.description && !item.description_text && !item.summary && !item.description_snippet}>إعداد عرض لهذه الوظيفة</button>
+                          <button type="button" className="decision-button proposal-action" onClick={() => prepareLiveJobProposal(item)}>إعداد عرض لهذه الوظيفة</button>
                         </div>
                         {decision === "interested" && <p className="decision-feedback">محفوظة في قائمة الوظائف المهتم بها.</p>}
                         {decision === "ignored" && <p className="decision-feedback muted">محفوظة في قائمة الوظائف المتجاهلة. يمكنك تغيير القرار.</p>}
