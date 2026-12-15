@@ -4,6 +4,7 @@ import unittest
 from job_search import (JobReadError, JobSearchSession, decode_mcp_response, extract_job_page,
                          enrich_search_payload_with_full_descriptions, normalize_upwork_job)
 from mcp_adapter import CodexMCPAdapter
+from windows_agent.agent import AgentError, resolve_freelancer_account
 
 
 class JobSearchTests(unittest.TestCase):
@@ -214,6 +215,37 @@ class FullDescriptionEnrichmentTests(unittest.TestCase):
         row = enriched["jobs"][0]
         self.assertIn("detail unavailable", row["description_fetch_error"])
         self.assertEqual(normalize_upwork_job(row)["description_status"], "incomplete")
+
+
+class FreelancerAccountResolutionTests(unittest.TestCase):
+    def test_accepts_upwork_talent_role_with_explicit_freelancer_label(self):
+        payload = {"accounts": [{
+            "org_uid": "internal-test-account",
+            "role": "TALENT",
+            "role_label": "Freelancer",
+        }]}
+        envelope = {"content": [{"type": "text", "text": json.dumps(payload)}]}
+        self.assertEqual(resolve_freelancer_account(json.dumps(envelope)),
+                         ("internal-test-account", "freelancer"))
+
+    def test_does_not_infer_freelancer_from_talent_role_alone(self):
+        payload = {"accounts": [{
+            "org_uid": "internal-test-account",
+            "role": "TALENT",
+            "role_label": "Client",
+        }]}
+        envelope = {"content": [{"type": "text", "text": json.dumps(payload)}]}
+        with self.assertRaises(AgentError):
+            resolve_freelancer_account(json.dumps(envelope))
+
+    def test_requires_exactly_one_freelancer_account(self):
+        payload = {"accounts": [
+            {"org_uid": "internal-test-account-1", "role": "FREELANCER"},
+            {"org_uid": "internal-test-account-2", "role_label": "Freelancer"},
+        ]}
+        envelope = {"content": [{"type": "text", "text": json.dumps(payload)}]}
+        with self.assertRaises(AgentError):
+            resolve_freelancer_account(json.dumps(envelope))
 
 
 if __name__ == "__main__":
