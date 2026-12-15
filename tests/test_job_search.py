@@ -132,6 +132,19 @@ class MCPAdapterResultTests(unittest.TestCase):
         raw = "\n".join(json.dumps(event) for event in events)
         self.assertEqual(json.loads(CodexMCPAdapter._last_mcp_tool_result(raw, "find_jobs")), result)
 
+    def test_decodes_snake_case_structured_content(self):
+        payload = {"jobs": [{"id": "structured-1"}]}
+        envelope = {"structured_content": payload, "content": []}
+        self.assertEqual(decode_mcp_response(json.dumps(envelope)), payload)
+
+    def test_empty_structured_content_falls_back_to_mcp_text(self):
+        payload = {"jobs": [{"id": "text-1"}]}
+        envelope = {
+            "structured_content": {},
+            "content": [{"type": "text", "text": json.dumps(payload)}],
+        }
+        self.assertEqual(decode_mcp_response(json.dumps(envelope)), payload)
+
     def test_extracted_mcp_result_decodes_to_original_job_rows(self):
         payload = {"jobs": [{"id": "real-1", "description_snippet": "preview"}]}
         result = {"content": [{"type": "text", "text": json.dumps(payload)}]}
