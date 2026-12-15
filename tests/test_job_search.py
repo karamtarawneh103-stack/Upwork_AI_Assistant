@@ -18,6 +18,15 @@ class JobSearchTests(unittest.TestCase):
         envelope = json.dumps({"content": [{"type": "text", "text": double_escaped_text}], "isError": False})
         self.assertEqual(decode_mcp_response(envelope), payload)
 
+
+    def test_decode_json_after_preface_with_empty_object_fragment(self):
+        import json
+        payload = {"content": [{"type": "text", "text": json.dumps({
+            "accounts": [{"org_uid": "123", "role": "TALENT", "role_label": "Freelancer"}]
+        })}], "structuredContent": None, "isError": False}
+        response = 'I will call list_accounts with arguments {} and return the result.\\n' + json.dumps(payload) + '\\n[exit 0]'
+        self.assertEqual(decode_mcp_response(response)["accounts"][0]["role"], "TALENT")
+
     def test_extract_cursor_page(self):
         page = extract_job_page({"jobs": [{"id": "a"}], "next_cursor": "next", "hasMore": True})
         self.assertEqual(page["next_cursor"], "next")
@@ -106,3 +115,5 @@ class CanonicalJobNormalizerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+[Shellway operation op_mxp9rs4h21fe9e3f: completed · sha256 bf8ff7b67ad629eb… · WebSocket]
