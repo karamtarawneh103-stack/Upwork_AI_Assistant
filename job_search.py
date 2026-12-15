@@ -12,32 +12,34 @@ class JobReadError(RuntimeError):
 
 
 def _parse_json_candidate(candidate: str) -> Any:
-    """Parse plain or repeatedly JSON-escaped text without accepting partial data."""
-    attempts = [candidate.strip()]
+    """Parse plain JSON or JSON text escaped as a string, without repairing truncation."""
     current = candidate.strip()
-    # MCP/Codex sometimes serializes an already-serialized JSON document as text.
-    # Decode one escaping layer at a time; never truncate or heuristically repair it.
-    for _ in range(3):
-        # The observed production payload has a single backslash before each
-        # structural quote; other MCP versions may add more escaping layers.
-        if '\\"' not in current and r'\/' not in current:
-            break
-        current = current.replace('\\"', '"').replace(r'\/', '/')
-        attempts.append(current)
-    last_error = None
-    for item in attempts:
+    last_error: Exception | None = None
+    # Each pass either parses a JSON value or decodes exactly one string-escaping
+    # layer. Wrapping preserves escaped quotes inside descriptions, unlike a
+    # global backslash/quote replacement.
+    for _ in range(4):
         try:
-            value = json.loads(item)
-            # A JSON string containing another JSON document is a common wrapper.
-            for _ in range(3):
-                if not isinstance(value, str):
-                    break
-                value = json.loads(value)
-            return value
-        except (json.JSONDecodeError, TypeError) as exc:
+            value = json.loads(current)
+        except json.JSONDecodeError as exc:
             last_error = exc
-    raise JobReadError(f"Malformed or truncated JSON response; refusing partial job data ({last_error}).")
-
+            try:
+                # The source sometimes emits an unquoted JSON document with all
+                # its structural quotes escaped, e.g. {\"jobs\":[...]}. Decode
+                # it as the contents of a JSON string, one layer at a time.
+                wrapped = '"' + current.replace("\r", r"\r").replace("\n", r"\n") + '"'
+                current = json.loads(wrapped)
+            except (json.JSONDecodeError, TypeError) as nested_exc:
+                last_error = nested_exc
+                break
+            continue
+        if isinstance(value, str):
+            current = value
+            continue
+        return value
+    raise JobReadError(
+        f"Malformed or truncated JSON response; refusing partial job data ({last_error})."
+    )
 
 def decode_mcp_response(text: str) -> Any:
     """Decode JSON returned directly or inside common MCP/Codex envelopes."""
