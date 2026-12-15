@@ -13,7 +13,7 @@ class JobSearchTests(unittest.TestCase):
 
     def test_decode_escaped_description_preserves_quotes_and_newlines(self):
         import json
-        payload = {"jobs": [{"id": "quoted", "description": 'He said "hello"\\nSecond line'}]}
+        payload = {"jobs": [{"id": "quoted", "description": 'He said "hello"\nSecond line'}]}
         raw = json.dumps(json.dumps(payload))[1:-1]
         self.assertEqual(decode_mcp_response(raw), payload)
 
