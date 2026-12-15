@@ -65,9 +65,9 @@ class WindowsAgentTests(unittest.TestCase):
 
     def test_job_request_validation_allows_explicit_get_only_with_id(self):
         from windows_agent.agent import validate_job_request, AgentError
-        validate_job_request("find_jobs", {"action": "get", "org_uid": "org-1", "role": "freelancer", "params": {"id": "123"}})
+        validate_job_request("find_jobs", {"action": "get", "org_uid": "org-1", "params": {"id": "123"}}, "freelancer")
         with self.assertRaises(AgentError):
-            validate_job_request("find_jobs", {"action": "get", "params": {}})
+            validate_job_request("find_jobs", {"action": "get", "params": {}}, "freelancer")
         with self.assertRaises(AgentError):
             validate_job_request("find_jobs", {"action": "post_job", "params": {}})
 
@@ -89,9 +89,9 @@ class WindowsAgentTests(unittest.TestCase):
 
     def test_missing_org_uid_or_unverified_role_is_rejected(self):
         with self.assertRaises(AgentError):
-            validate_job_request("find_jobs", {"action": "get", "role": "freelancer", "params": {"id": "1"}})
+            validate_job_request("find_jobs", {"action": "get", "params": {"id": "1"}}, "freelancer")
         with self.assertRaises(AgentError):
-            validate_job_request("find_jobs", {"action": "get", "org_uid": "org-1", "role": "client", "params": {"id": "1"}})
+            validate_job_request("find_jobs", {"action": "get", "org_uid": "org-1", "params": {"id": "1"}}, "client")
 
     def test_saved_full_description_skips_find_jobs_get(self):
         class FakeAdapter:
