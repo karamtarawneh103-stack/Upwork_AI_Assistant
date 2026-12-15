@@ -269,7 +269,7 @@ def enrich_search_results_with_details(
         return result_payload
     parent, rows_key, rows = located
     candidates = []
-    for row in rows:
+    for row_index, row in enumerate(rows):
         job_id = row.get("id") or row.get("job_id") or row.get("upwork_job_id")
         if not job_id:
             continue
@@ -279,7 +279,7 @@ def enrich_search_results_with_details(
                 continue
         except JobReadError:
             pass
-        candidates.append((rows.index(row), str(job_id), row))
+        candidates.append((row_index, str(job_id), row))
 
     if not candidates:
         return result_payload
@@ -336,10 +336,12 @@ def enrich_search_results_with_details(
             merged["description_status"] = "full"
             rows[row_index] = merged
         except Exception as exc:
+            failure_reason = str(exc)[:700]
+            search_row["description_fetch_error"] = failure_reason
             errors.append({
                 "job_id": job_id,
                 "title": str(search_row.get("title") or "")[:200],
-                "reason": str(exc)[:700],
+                "reason": failure_reason,
             })
             continue
 
