@@ -87,10 +87,6 @@ class CanonicalJobNormalizerTests(unittest.TestCase):
         self.assertEqual(row["description_status"], "full")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_truncated_description_is_not_saved_as_original(self):
         from job_search import normalize_upwork_job
         row = normalize_upwork_job({
@@ -99,3 +95,7 @@ if __name__ == "__main__":
         })
         self.assertEqual(row["description_clean"], "")
         self.assertEqual(row["description_status"], "incomplete")
+
+
+if __name__ == "__main__":
+    unittest.main()
