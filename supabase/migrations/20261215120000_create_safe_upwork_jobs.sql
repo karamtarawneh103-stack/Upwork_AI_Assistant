@@ -79,6 +79,7 @@ grant update (
 -- description. All protected fields retain their existing values.
 -- Drop the earlier authenticated-user signature so no legacy overload remains callable.
 drop function if exists public.safe_upsert_upwork_jobs(jsonb);
+drop function if exists public.safe_upsert_upwork_jobs(uuid, jsonb);
 
 create function public.safe_upsert_upwork_jobs(p_user_id uuid, p_jobs jsonb)
 returns setof public.upwork_jobs
