@@ -65,7 +65,7 @@ begin
        set status = 'cancelled',
            error_message = 'Device replaced by a new login.'
      where j.user_id = v_user_id
-       and j.status = 'queued'
+       and j.status = 'pending'
        and exists (
          select 1 from public.agent_devices d
           where d.id = j.device_id
