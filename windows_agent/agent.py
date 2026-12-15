@@ -151,7 +151,7 @@ def poll_search_jobs(
     device_id: str,
     poll_interval: int = 5,
 ) -> int:
-    """Run only explicitly queued, read-only Upwork job searches on this Windows device."""
+    """Run only explicitly queued, read-only Upwork search and detail requests on this Windows device."""
     adapter = CodexMCPAdapter(timeout=120)
     status = adapter.health_check()
     if not status.get("ok") or status.get("mcp") != "configured":
@@ -186,7 +186,7 @@ def poll_search_jobs(
             if not result.ok:
                 api_request(
                     client, "PATCH", f"/api/v1/agent-jobs/{job_id}", token,
-                    {"status": "failed", "error_message": (result.error or "Upwork MCP search failed.")[:1000]},
+                    {"status": "failed", "error_message": (result.error or "Upwork MCP request failed.")[:1000]},
                 )
                 print(f"Upwork job request {job_id} failed: {result.error}")
                 continue
