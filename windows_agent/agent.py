@@ -167,19 +167,16 @@ def poll_search_jobs(
         request_payload = job.get("request_payload") or {}
         tool = request_payload.get("tool")
         arguments = request_payload.get("arguments")
-        print(f"Claimed search job {job_id}.")
+        print(f"Claimed user-requested Upwork job {job_id}.")
         try:
-            if tool != "find_jobs" or not isinstance(arguments, dict):
-                raise AgentError("Queue job did not contain an allowed find_jobs request.")
-            if arguments.get("action") not in {"search", "smart_search"}:
-                raise AgentError("Only read-only Upwork job search actions are allowed.")
+            validate_job_request(tool, arguments)
             result = adapter.call(tool, arguments)
             if not result.ok:
                 api_request(
                     client, "PATCH", f"/api/v1/agent-jobs/{job_id}", token,
                     {"status": "failed", "error_message": (result.error or "Upwork MCP search failed.")[:1000]},
                 )
-                print(f"Search job {job_id} failed: {result.error}")
+                print(f"Upwork job request {job_id} failed: {result.error}")
                 continue
 
             try:
@@ -196,13 +193,13 @@ def poll_search_jobs(
                 client, "PATCH", f"/api/v1/agent-jobs/{job_id}", token,
                 {"status": "completed", "result_payload": result_payload},
             )
-            print(f"Search job {job_id} completed with a response from the configured Upwork MCP tool.")
+            print(f"Upwork {arguments.get(\"action\")} request {job_id} completed with a response from the configured MCP tool.")
         except Exception as exc:
             api_request(
                 client, "PATCH", f"/api/v1/agent-jobs/{job_id}", token,
                 {"status": "failed", "error_message": str(exc)[:1000]},
             )
-            print(f"Search job {job_id} failed: {exc}", file=sys.stderr)
+            print(f"Upwork job request {job_id} failed: {exc}", file=sys.stderr)
 
 
 def run(args: argparse.Namespace) -> int:
