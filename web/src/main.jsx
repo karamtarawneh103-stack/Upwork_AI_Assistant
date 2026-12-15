@@ -72,11 +72,16 @@ function App() {
   const [sourceMessage, setSourceMessage] = useState("جارٍ التحقق من اتصال الخدمة...");
   const [loading, setLoading] = useState(false);
   const [session, setSession] = useState(null);
-  const [authMode, setAuthMode] = useState("signin");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
+  const [accountEmailDraft, setAccountEmailDraft] = useState("");
+  const [accountPasswordDraft, setAccountPasswordDraft] = useState("");
+  const [accountPasswordConfirm, setAccountPasswordConfirm] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountMessage, setAccountMessage] = useState("");
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [projects, setProjects] = useState([]);
   const [projectTitle, setProjectTitle] = useState("");
   const [projectDescription, setProjectDescription] = useState("");
@@ -158,9 +163,17 @@ function App() {
       if (error) setAuthMessage(error.message);
       setSession(data?.session || null);
     });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
       setAuthMessage("");
+      if (event === "PASSWORD_RECOVERY") {
+        setPasswordRecovery(true);
+        setActivePage("account");
+        setAccountMessage("أدخل كلمة المرور الجديدة لتأكيد استعادة الحساب.");
+      }
+      if (event === "USER_UPDATED" && nextSession?.user?.email) {
+        setAccountEmailDraft(nextSession.user.email);
+      }
     });
     return () => {
       active = false;
@@ -778,27 +791,86 @@ function App() {
     setAuthBusy(true);
     setAuthMessage("");
     try {
-      const result = authMode === "signup"
-        ? await supabase.auth.signUp({
-            email: authEmail.trim(),
-            password: authPassword,
-            options: { data: { preferred_language: "ar" } }
-          })
-        : await supabase.auth.signInWithPassword({
-            email: authEmail.trim(),
-            password: authPassword
-          });
+      const result = await supabase.auth.signInWithPassword({
+        email: authEmail.trim(),
+        password: authPassword
+      });
       if (result.error) throw result.error;
-      if (authMode === "signup" && !result.data.session) {
-        setAuthMessage("تم إنشاء طلب التسجيل. افحص بريدك الإلكتروني لتأكيد الحساب، ثم سجّل الدخول.");
-      } else {
-        setAuthMessage(authMode === "signup" ? "تم إنشاء الحساب وتسجيل الدخول." : "تم تسجيل الدخول.");
-      }
+      setAuthMessage("تم تسجيل الدخول.");
       setAuthPassword("");
     } catch (error) {
-      setAuthMessage(error.message || "تعذر إتمام عملية الحساب.");
+      setAuthMessage(error.message || "تعذر تسجيل الدخول.");
     } finally {
       setAuthBusy(false);
+    }
+  }
+
+  async function requestPasswordReset(event) {
+    event?.preventDefault();
+    if (!supabase) return;
+    const email = authEmail.trim();
+    if (!email) {
+      setAuthMessage("أدخل البريد الإلكتروني المرتبط بالحساب لإرسال رابط الاستعادة.");
+      return;
+    }
+    setAuthBusy(true);
+    setAuthMessage("");
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin
+      });
+      if (error) throw error;
+      setAuthMessage("إذا كان البريد مرتبطاً بحساب، فسيصلك رابط آمن لاستعادة كلمة المرور. افحص صندوق الوارد والرسائل غير المرغوب فيها.");
+    } catch (error) {
+      setAuthMessage(error.message || "تعذر إرسال رابط الاستعادة.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function saveAccountEmail(event) {
+    event.preventDefault();
+    const email = accountEmailDraft.trim();
+    if (!email || email === session?.user?.email) {
+      setAccountMessage("أدخل بريداً إلكترونياً جديداً مختلفاً عن الحالي.");
+      return;
+    }
+    setAccountBusy(true);
+    setAccountMessage("");
+    try {
+      const { error } = await supabase.auth.updateUser({ email });
+      if (error) throw error;
+      setAccountMessage("أُرسل طلب تغيير البريد. افتح رسائل التأكيد الواردة إلى البريد الحالي والجديد لإكمال التغيير.");
+    } catch (error) {
+      setAccountMessage(error.message || "تعذر طلب تغيير البريد الإلكتروني.");
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  async function saveAccountPassword(event) {
+    event.preventDefault();
+    if (accountPasswordDraft.length < 8) {
+      setAccountMessage("يجب ألا تقل كلمة المرور عن 8 أحرف.");
+      return;
+    }
+    if (accountPasswordDraft !== accountPasswordConfirm) {
+      setAccountMessage("كلمتا المرور غير متطابقتين.");
+      return;
+    }
+    setAccountBusy(true);
+    setAccountMessage("");
+    try {
+      const { error } = await supabase.auth.updateUser({ password: accountPasswordDraft });
+      if (error) throw error;
+      setAccountPasswordDraft("");
+      setAccountPasswordConfirm("");
+      setPasswordRecovery(false);
+      setAccountMessage("تم تحديث كلمة المرور بنجاح.");
+    } catch (error) {
+      setAccountMessage(error.message || "تعذر تحديث كلمة المرور.");
+    } finally {
+      setAccountBusy(false);
     }
   }
 
@@ -945,17 +1017,15 @@ function App() {
       <div className="auth-screen" dir="rtl">
         <section className="auth-panel">
           <div className="brand-mark">U<span>AI</span></div>
-          <span className="eyebrow">Upwork AI Assistant</span>
-          <h1>{authMode === "signup" ? "إنشاء حساب جديد" : "مرحباً بعودتك"}</h1>
-          <p>سجّل الدخول أولاً للوصول إلى مساحة العمل والبحث والنتائج.</p>
+          <span className="eyebrow">Upwork AI Assistant · حساب شخصي</span>
+          <h1>مرحباً بعودتك</h1>
+          <p>سجّل الدخول إلى مساحة العمل الخاصة بك. البريد الإلكتروني هو معرّف الحساب ووسيلة استعادة كلمة المرور.</p>
           <form className="auth-form auth-form-panel" onSubmit={authenticate}>
-            <input type="email" required autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني" />
-            <input type="password" required minLength="8" autoComplete={authMode === "signup" ? "new-password" : "current-password"} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="كلمة المرور" aria-label="كلمة المرور" />
-            <button className="primary-button" disabled={authBusy}>{authBusy ? "جارٍ التحقق..." : authMode === "signup" ? "إنشاء الحساب" : "تسجيل الدخول"}</button>
+            <input type="email" required autoComplete="username" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني المرتبط بالحساب" aria-label="البريد الإلكتروني المرتبط بالحساب" />
+            <input type="password" required minLength="8" autoComplete="current-password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="كلمة المرور" aria-label="كلمة المرور" />
+            <button className="primary-button" disabled={authBusy}>{authBusy ? "جارٍ التحقق..." : "تسجيل الدخول"}</button>
           </form>
-          <button type="button" className="text-button auth-switch" onClick={() => { setAuthMode(authMode === "signup" ? "signin" : "signup"); setAuthMessage(""); }}>
-            {authMode === "signup" ? "لديك حساب؟ تسجيل الدخول" : "مستخدم جديد؟ إنشاء حساب"}
-          </button>
+          <button type="button" className="text-button auth-switch" onClick={requestPasswordReset} disabled={authBusy}>نسيت كلمة المرور؟ أرسل رابط الاستعادة</button>
           {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
         </section>
       </div>
@@ -999,18 +1069,13 @@ function App() {
           <button type="button" className={activePage === "tasks" ? "active" : ""} onClick={() => setActivePage("tasks")}>✓ <span>مركز المهام</span></button>
           <button type="button" className={activePage === "clients" ? "active" : ""} onClick={() => setActivePage("clients")}>♧ <span>العملاء والمحادثات</span></button>
           <button type="button" className={activePage === "local" ? "active" : ""} onClick={() => setActivePage("local")}>＋ <span>فرص مدخلة يدوياً</span></button>
+          <button type="button" className={activePage === "account" ? "active" : ""} onClick={() => { setActivePage("account"); setAccountEmailDraft(session?.user?.email || ""); setAccountMessage(""); }}>⚙ <span>إعدادات الحساب</span></button>
         </nav>
         <div className="sidebar-account" aria-label="حساب المستخدم">
-          <div className="sidebar-account-top"><span className="pulse"></span><strong>حساب المستخدم</strong></div>
-          <p>{!supabase ? "إعداد الحساب غير مكتمل." : session?.user ? session.user.email : "سجّل الدخول لمزامنة بياناتك."}</p>
-          {!supabase ? <small className="sidebar-account-hint">تحقق من إعداد اتصال الحساب.</small> :
-            !session?.user ? <form className="sidebar-auth-form" onSubmit={authenticate}>
-              <input type="email" required autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني" />
-              <input type="password" required minLength="8" autoComplete={authMode === "signup" ? "new-password" : "current-password"} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="كلمة المرور" aria-label="كلمة المرور" />
-              <button type="submit" className="sidebar-account-button" disabled={authBusy}>{authBusy ? "جارٍ التنفيذ..." : authMode === "signup" ? "إنشاء حساب" : "تسجيل الدخول"}</button>
-              <button type="button" className="sidebar-account-switch" onClick={() => { setAuthMode(authMode === "signup" ? "signin" : "signup"); setAuthMessage(""); }}>{authMode === "signup" ? "لديك حساب؟ دخول" : "إنشاء حساب جديد"}</button>
-            </form> :
-            <button type="button" className="sidebar-account-button" onClick={signOut}>تسجيل الخروج</button>}
+          <div className="sidebar-account-top"><span className="pulse"></span><strong>حسابك الشخصي</strong></div>
+          <p>{!supabase ? "إعداد الحساب غير مكتمل." : session?.user ? session.user.email : "سجّل الدخول للوصول إلى مساحة العمل."}</p>
+          {session?.user && <button type="button" className="sidebar-account-button" onClick={() => { setActivePage("account"); setAccountEmailDraft(session.user.email || ""); setAccountMessage(""); }}>إدارة الحساب</button>}
+          {session?.user && <button type="button" className="sidebar-account-switch" onClick={signOut}>تسجيل الخروج</button>}
           {authMessage && <small className="sidebar-account-message" role="status">{authMessage}</small>}
         </div>
       </aside>
@@ -1025,7 +1090,8 @@ function App() {
             proposals: "عروض التقديم ومسوداتها",
             projects: "إدارة المشاريع والمهام",
             clients: "العملاء والمحادثات",
-            local: "الفرص المدخلة يدوياً"
+            local: "الفرص المدخلة يدوياً",
+            account: "إعدادات الحساب"
           })[activePage]}</h1></div>
           <div className="topbar-actions">
             <button type="button" className="gemini-icon-button" onClick={testGeminiProvider} disabled={!session?.access_token || geminiTestBusy} title={geminiTestBusy ? "جارٍ اختبار Gemini" : "اختبار Gemini"} aria-label="اختبار Gemini">✦</button>
@@ -1034,6 +1100,43 @@ function App() {
 
         {workspaceMessage && activePage !== "proposals" && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
         {geminiTestMessage && <p className="status-card global-status" role="status">{geminiTestMessage}</p>}
+
+        <section className="workspace-section account-settings" id="account-settings">
+          <div className="section-heading">
+            <div><h2>إدارة بيانات الدخول</h2><p>حساب واحد خاص بك. لا توجد عضويات أو اشتراكات أو تسجيل مستخدمين من داخل التطبيق.</p></div>
+            <span className="source-tag">حساب شخصي</span>
+          </div>
+          <div className="account-settings-grid">
+            <form className="account-settings-card" onSubmit={saveAccountEmail}>
+              <h3>تغيير البريد الإلكتروني</h3>
+              <p>البريد الإلكتروني هو معرّف الدخول ووسيلة استعادة الحساب.</p>
+              <label className="field">
+                <span>البريد الإلكتروني الحالي</span>
+                <input value={session?.user?.email || ""} readOnly />
+              </label>
+              <label className="field">
+                <span>البريد الإلكتروني الجديد</span>
+                <input type="email" required autoComplete="email" value={accountEmailDraft} onChange={(e) => setAccountEmailDraft(e.target.value)} placeholder="أدخل البريد الجديد" />
+              </label>
+              <button className="primary-button" disabled={accountBusy}>تأكيد تغيير البريد</button>
+            </form>
+            <form className="account-settings-card" onSubmit={saveAccountPassword}>
+              <h3>{passwordRecovery ? "تعيين كلمة مرور جديدة" : "تغيير كلمة المرور"}</h3>
+              <p>{passwordRecovery ? "أدخل كلمة مرور جديدة لإكمال استعادة الحساب." : "اختر كلمة مرور قوية لا تقل عن 8 أحرف."}</p>
+              <label className="field">
+                <span>كلمة المرور الجديدة</span>
+                <input type="password" required minLength="8" autoComplete="new-password" value={accountPasswordDraft} onChange={(e) => setAccountPasswordDraft(e.target.value)} placeholder="8 أحرف على الأقل" />
+              </label>
+              <label className="field">
+                <span>تأكيد كلمة المرور</span>
+                <input type="password" required minLength="8" autoComplete="new-password" value={accountPasswordConfirm} onChange={(e) => setAccountPasswordConfirm(e.target.value)} placeholder="أعد كتابة كلمة المرور" />
+              </label>
+              <button className="primary-button" disabled={accountBusy}>{accountBusy ? "جارٍ الحفظ..." : "حفظ كلمة المرور"}</button>
+            </form>
+          </div>
+          {accountMessage && <p className="status-card account-feedback" role="status">{accountMessage}</p>}
+          <p className="account-security-note">لا يطلب التطبيق كلمة مرور Upwork ولا يخزنها. تغيير بريد الحساب قد يتطلب تأكيد الرسالة في البريد القديم والجديد.</p>
+        </section>
 
 
 
