@@ -173,8 +173,9 @@ def resolve_freelancer_account(response_text: str) -> tuple[str, str]:
     return unique[0]
 
 
-def validate_job_request(tool: str, arguments: dict[str, Any]) -> None:
+def validate_job_request(tool: str, arguments: dict[str, Any], account_role: str | None = None) -> None:
     """Allow only explicit read-only Upwork search and one-job detail requests."""
+
     if tool != "find_jobs" or not isinstance(arguments, dict):
         raise AgentError("Queue job did not contain an allowed find_jobs request.")
     action = arguments.get("action")
@@ -182,7 +183,8 @@ def validate_job_request(tool: str, arguments: dict[str, Any]) -> None:
         raise AgentError("Only read-only Upwork job search and get actions are allowed.")
     if not isinstance(arguments.get("org_uid"), str) or not arguments["org_uid"].strip():
         raise AgentError("Every find_jobs request must include the verified Upwork org_uid.")
-    if str(arguments.get("role", "")).casefold() != "freelancer":
+    verified_role = account_role or arguments.get("role")
+    if str(verified_role or "").casefold() != "freelancer":
         raise AgentError("The selected Upwork account must have the verified Freelancer role.")
     params = arguments.get("params") if isinstance(arguments.get("params"), dict) else {}
     if action == "get" and not (params.get("id") or params.get("job_id")):
@@ -276,7 +278,7 @@ def enrich_search_results_with_details(
                 continue
         except JobReadError:
             pass
-        candidates.append((str(job_id), row))
+        candidates.append((rows.index(row), str(job_id), row))
 
     if not candidates:
         return result_payload
@@ -300,17 +302,16 @@ def enrich_search_results_with_details(
         if isinstance(saved, dict) and saved.get("upwork_job_id") and _has_full_description(saved)
     }
     errors: list[dict[str, str]] = []
-    for job_id, search_row in candidates:
+    for row_index, job_id, search_row in candidates:
         if job_id in saved_full_ids:
             continue
         try:
             detail_args = {
                 "action": "get",
                 "org_uid": org_uid,
-                "role": role,
                 "params": {"id": job_id},
             }
-            validate_job_request("find_jobs", detail_args)
+            validate_job_request("find_jobs", detail_args, role)
             detail_result = adapter.call("find_jobs", detail_args)
             if not detail_result.ok:
                 raise AgentError(detail_result.error or "Upwork MCP detail request failed.")
@@ -322,7 +323,7 @@ def enrich_search_results_with_details(
             merged = _merge_job_detail(search_row, detail_row)
             merged["description"] = normalized_detail["description_clean"]
             merged["description_status"] = "full"
-            rows[rows.index(search_row)] = merged
+            rows[row_index] = merged
         except Exception as exc:
             errors.append({
                 "job_id": job_id,
@@ -374,8 +375,8 @@ def poll_search_jobs(
         arguments = request_payload.get("arguments")
         print(f"Claimed user-requested Upwork job {job_id}.")
         try:
-            arguments = {**arguments, "org_uid": org_uid, "role": account_role}
-            validate_job_request(tool, arguments)
+            arguments = {**arguments, "org_uid": org_uid}
+            validate_job_request(tool, arguments, account_role)
             result = adapter.call(tool, arguments)
             if not result.ok:
                 api_request(
