@@ -94,6 +94,8 @@ function App() {
   const [savedOpportunities, setSavedOpportunities] = useState([]);
   const [ignoredOpportunities, setIgnoredOpportunities] = useState([]);
   const [decisionsLoading, setDecisionsLoading] = useState(false);
+  const [geminiTestBusy, setGeminiTestBusy] = useState(false);
+  const [geminiTestMessage, setGeminiTestMessage] = useState("");
   const [clients, setClients] = useState([]);
   const [clientName, setClientName] = useState("");
   const [selectedClientId, setSelectedClientId] = useState("");
@@ -568,6 +570,21 @@ function App() {
     }
   }
 
+  async function testGeminiProvider() {
+    setGeminiTestBusy(true);
+    setGeminiTestMessage("جارٍ إرسال اختبار اتصال واحد إلى Gemini...");
+    try {
+      const result = await apiRequest("/api/v1/ai/provider-test", { method: "POST", body: JSON.stringify({}) });
+      setGeminiTestMessage(result.status === "ok"
+        ? "نجح الاختبار: Gemini استقبل الطلب وأعاد GEMINI_OK."
+        : "لم يكتمل اختبار Gemini.");
+    } catch (error) {
+      setGeminiTestMessage("فشل اختبار Gemini: " + error.message);
+    } finally {
+      setGeminiTestBusy(false);
+    }
+  }
+
   async function saveLiveOpportunityDecision(item, status) {
     const externalJobId = item.id || item.job_id || item.url || item.job_url || item.link;
     if (!session?.user || !supabase) {
@@ -849,10 +866,14 @@ function App() {
             clients: "العملاء والمحادثات",
             local: "الفرص المدخلة يدوياً"
           })[activePage]}</h1></div>
-          <div className={`connection-pill ${health}`}><i></i>{health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"}</div>
+          <div className="topbar-actions">
+            <div className={`connection-pill ${health}`}><i></i>{health === "ok" ? "الخادم متصل" : health === "checking" ? "جارٍ الاتصال" : "الخادم غير متاح"}</div>
+            <button type="button" className="secondary-button" onClick={testGeminiProvider} disabled={!session?.access_token || geminiTestBusy}>{geminiTestBusy ? "جارٍ اختبار Gemini..." : "اختبار Gemini"}</button>
+          </div>
         </header>
 
         {workspaceMessage && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
+        {geminiTestMessage && <p className="status-card global-status" role="status">{geminiTestMessage}</p>}
 
         <section className="account-card" aria-label="حساب المستخدم">
           <div className="account-heading"><div><strong>حساب المستخدم</strong><p>{!supabase ? "إعداد الاتصال بقاعدة الحسابات غير مكتمل." : session?.user ? `مسجل الدخول: ${session.user.email}` : "سجّل الدخول لمزامنة عمليات البحث بين أجهزتك."}</p></div>
