@@ -1,0 +1,39 @@
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATION = ROOT / "supabase" / "migrations" / "20261215120000_create_safe_upwork_jobs.sql"
+
+
+class UpworkJobsProtectionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sql = MIGRATION.read_text(encoding="utf-8").lower()
+
+    def test_migration_never_drops_existing_tables(self):
+        self.assertNotIn("drop table", self.sql)
+        self.assertIn("create table if not exists public.upwork_jobs", self.sql)
+
+    def test_upsert_only_updates_sync_fields_and_description_recovery(self):
+        start = self.sql.index("on conflict (user_id, upwork_job_id) do update")
+        end = self.sql.index("returning public.upwork_jobs.*", start)
+        update_clause = self.sql[start:end]
+        for field in ("proposals_min", "proposals_max", "proposals_label", "last_synced_at"):
+            self.assertIn(field + " = excluded." + field, update_clause)
+        for field in ("user_status", "notes", "ai_analysis", "ai_score", "proposal_drafts", "is_archived"):
+            self.assertNotIn(field + " =", update_clause)
+        self.assertIn("description_clean = case", update_clause)
+        self.assertIn("description_status = case", update_clause)
+        self.assertIn("description_status = 'incomplete'", update_clause)
+
+    def test_table_is_user_isolated_with_rls(self):
+        self.assertIn("alter table public.upwork_jobs enable row level security", self.sql)
+        self.assertIn("user_id = (select auth.uid())", self.sql)
+        self.assertIn("upwork_jobs_select_own", self.sql)
+        self.assertIn("upwork_jobs_insert_own", self.sql)
+        self.assertIn("upwork_jobs_update_own", self.sql)
+
+
+if __name__ == "__main__":
+    unittest.main()
