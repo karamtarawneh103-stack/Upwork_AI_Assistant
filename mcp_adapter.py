@@ -18,10 +18,25 @@ from typing import Any
 
 READ_ONLY_TOOLS = {
     "list_accounts", "find_jobs", "get_messages", "list_contracts",
-    "list_milestones", "list_freelancer_proposals", "list_offers",
+    "list_milestones", "list_freelancer_proposals", "list_offers", "get_job_details",
     "find_saved_jobs", "get_profile", "get_freelancer_financials",
     "get_freelancer_dashboard",
 }
+
+
+def _matches_upwork_tool(server: Any, called_tool: Any, requested_tool: str) -> bool:
+    """Match only the requested read-only Upwork tool across Codex MCP event shapes."""
+    if not isinstance(called_tool, str):
+        return False
+    names = {f"upwork__{requested_tool}", f"upwork.upwork__{requested_tool}"}
+    if server == "codex_apps":
+        # Older Codex Apps events expose the MCP server alias as the tool name.
+        # Keep accepting that legacy shape while validating exact names whenever
+        # the event includes the namespaced tool identifier.
+        return called_tool == "upwork" or called_tool in names
+    if server == "upwork":
+        return called_tool in names or called_tool == requested_tool
+    return False
 
 
 @dataclass
@@ -195,13 +210,13 @@ class CodexMCPAdapter:
              "argument when the tool schema requires it. Never look up or select an account again, guess identifiers, "
              "or include account identifiers in user-facing result text. "
              if tool in {"find_jobs", "get_messages", "list_contracts", "list_milestones",
-                         "list_freelancer_proposals", "list_offers", "get_profile",
+                         "list_freelancer_proposals", "list_offers", "get_job_details", "get_profile",
                          "get_freelancer_financials", "get_freelancer_dashboard"} else "")
         )
         prompt = (
             "Use the configured Upwork MCP server only. " + account_note +
-            "Perform exactly one read-only tool call through MCP server codex_apps, tool upwork: "
-            f"{tool} with arguments {args_json}. Do not call any other tool or repeat the call. "
+            "Perform exactly one read-only tool call through the configured MCP server named upwork, using its "
+            f"upwork__{tool} tool with arguments {args_json}. Do not call any other tool or repeat the call. "
             "Do not send, submit, edit, accept, save, or perform any other write or financial action. "
             "Return the MCP tool result without summarizing it."
         )
@@ -296,9 +311,9 @@ class CodexMCPAdapter:
                     stop_process()
                     return AdapterResult(False, error="Codex emitted more than one completed MCP tool call.",
                                          elapsed_seconds=time.monotonic() - started)
-                if server != "codex_apps" or called_tool != "upwork":
+                if not _matches_upwork_tool(server, called_tool, tool):
                     stop_process()
-                    return AdapterResult(False, error="The MCP result did not match the required codex_apps/upwork server and tool.",
+                    return AdapterResult(False, error="The MCP result did not match the requested read-only Upwork tool (expected codex_apps/upwork or the exact upwork tool name).",
                                          elapsed_seconds=time.monotonic() - started)
                 try:
                     result_text = self._mcp_result_text(item)
@@ -316,7 +331,7 @@ class CodexMCPAdapter:
 
             stop_process()
             stderr_summary = self._safe_diagnostic("".join(stderr_chunks))
-            detail = "Codex CLI exited without a matching completed codex_apps/upwork MCP call."
+            detail = "Codex CLI exited without a matching completed Upwork MCP call."
             if stderr_summary:
                 detail += " stderr: " + stderr_summary
             return AdapterResult(False, error=detail,
