@@ -134,38 +134,55 @@ class CodexMCPAdapter:
             raise ValueError("The completed Upwork MCP call did not include a result object.")
         if result.get("isError") or result.get("is_error") or result.get("error"):
             raise ValueError("The Upwork MCP tool returned an error.")
-        if "structured_content" in result:
-            value = result["structured_content"]
+
+        # Support both MCP SDK spellings and fall back when structured data is empty.
+        for key in ("structuredContent", "structured_content"):
+            value = result.get(key)
+            if value is None or value == "" or value == {} or value == []:
+                continue
             return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-        if "content" in result:
-            value = result["content"]
-            if isinstance(value, str):
-                return value
-            if isinstance(value, list):
-                text_parts = [
-                    part.get("text", "")
-                    for part in value
-                    if isinstance(part, dict) and isinstance(part.get("text"), str)
-                ]
-                if text_parts:
-                    return "\n".join(text_parts)
-                return json.dumps(value, ensure_ascii=False)
-            return json.dumps(value, ensure_ascii=False)
-        raise ValueError("The completed Upwork MCP call contained neither structured_content nor content.")
+
+        value = result.get("content")
+        if value is None or value == "" or value == {} or value == []:
+            raise ValueError("The completed Upwork MCP call contained no usable structuredContent, structured_content, or content.")
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list):
+            text_parts = [
+                part.get("text", "")
+                for part in value
+                if isinstance(part, dict) and isinstance(part.get("text"), str) and part.get("text")
+            ]
+            if text_parts:
+                return "\n".join(text_parts)
+        return json.dumps(value, ensure_ascii=False)
 
     def call(self, tool: str, arguments: dict[str, Any] | None = None,
-             cancel_event: threading.Event | None = None) -> AdapterResult:
+             cancel_event: threading.Event | None = None,
+             timeout: float | None = None) -> AdapterResult:
         if tool not in READ_ONLY_TOOLS:
             return AdapterResult(False, error="Only allowlisted read-only tools are available.")
         if not self.executable:
             return AdapterResult(False, error="Codex CLI was not found on PATH.")
         if cancel_event and cancel_event.is_set():
             return AdapterResult(False, error="Upwork MCP read cancelled before it started.", cancelled=True)
+
+        timeout_seconds = float(self.timeout if timeout is None else timeout)
+        started = time.monotonic()
+        if timeout_seconds <= 0:
+            return AdapterResult(False, error="Codex CLI timed out before it started.",
+                                 elapsed_seconds=time.monotonic() - started)
+        deadline = started + timeout_seconds
         delay = self.min_interval - (time.monotonic() - self._last_call)
         while delay > 0:
             if cancel_event and cancel_event.is_set():
-                return AdapterResult(False, error="Upwork MCP read cancelled before it started.", cancelled=True)
-            time.sleep(min(0.1, delay))
+                return AdapterResult(False, error="Upwork MCP read cancelled before it started.", cancelled=True,
+                                     elapsed_seconds=time.monotonic() - started)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return AdapterResult(False, error=f"Codex CLI timed out after {timeout_seconds:g} seconds while waiting for the minimum call interval.",
+                                     elapsed_seconds=time.monotonic() - started)
+            time.sleep(min(0.1, delay, remaining))
             delay = self.min_interval - (time.monotonic() - self._last_call)
 
         args_json = json.dumps(arguments or {}, ensure_ascii=False)
@@ -189,7 +206,6 @@ class CodexMCPAdapter:
             "Return the MCP tool result without summarizing it."
         )
 
-        started = time.monotonic()
         proc = None
         stderr_chunks: list[str] = []
         events: queue.Queue = queue.Queue()
@@ -237,11 +253,11 @@ class CodexMCPAdapter:
                     stop_process()
                     return AdapterResult(False, error="Upwork MCP read cancelled by the user.",
                                          elapsed_seconds=time.monotonic() - started, cancelled=True)
-                remaining = self.timeout - (time.monotonic() - started)
+                remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     stop_process()
                     diagnostic = self._safe_diagnostic("".join(stderr_chunks))
-                    return AdapterResult(False, error=f"Codex CLI timed out after {self.timeout} seconds."
+                    return AdapterResult(False, error=f"Codex CLI timed out after {timeout_seconds:g} seconds."
                                          + (f" {diagnostic}" if diagnostic else ""),
                                          elapsed_seconds=time.monotonic() - started)
                 try:

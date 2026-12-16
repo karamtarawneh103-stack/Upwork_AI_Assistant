@@ -362,14 +362,7 @@ def enrich_search_results_with_details(
                 "params": {"id": job_id},
             }
             validate_job_request("find_jobs", detail_args, role)
-            original_timeout = getattr(adapter, "timeout", None)
-            if isinstance(original_timeout, (int, float)):
-                adapter.timeout = min(float(original_timeout), remaining)
-            try:
-                detail_result = adapter.call("find_jobs", detail_args)
-            finally:
-                if isinstance(original_timeout, (int, float)):
-                    adapter.timeout = original_timeout
+            detail_result = adapter.call("find_jobs", detail_args, timeout=remaining)
             if not detail_result.ok:
                 raise AgentError(detail_result.error or "Upwork MCP detail request failed.")
             detail_payload = decode_mcp_response(detail_result.text)

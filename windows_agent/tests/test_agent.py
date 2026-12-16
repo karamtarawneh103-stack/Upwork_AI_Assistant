@@ -97,7 +97,7 @@ class WindowsAgentTests(unittest.TestCase):
         class FakeAdapter:
             def __init__(self):
                 self.calls = []
-            def call(self, tool, arguments):
+            def call(self, tool, arguments, timeout=None):
                 self.calls.append((tool, arguments))
                 raise AssertionError("get must not be called for a saved full description")
         with patch("windows_agent.agent.api_request", return_value=[{
@@ -129,10 +129,12 @@ class WindowsAgentTests(unittest.TestCase):
             timeout = 120
             def __init__(self, clock_state):
                 self.calls = []
+                self.timeouts = []
                 self.clock_state = clock_state
-            def call(self, tool, arguments):
+            def call(self, tool, arguments, timeout=None):
                 job_id = arguments["params"]["id"]
                 self.calls.append(job_id)
+                self.timeouts.append(timeout)
                 self.clock_state[0] += 86
                 return FakeResult(True, text=json.dumps({
                     "id": job_id, "title": "Job " + job_id,
@@ -152,6 +154,7 @@ class WindowsAgentTests(unittest.TestCase):
                 {"results": rows}, time_budget_seconds=85, clock=clock,
             )
         self.assertEqual(adapter.calls, ["first"])
+        self.assertEqual(adapter.timeouts, [85.0])
         self.assertEqual(result["results"][0]["description_status"], "full")
         self.assertEqual(len(result["detail_fetch_errors"]), 2)
         self.assertEqual([item["job_id"] for item in result["detail_fetch_errors"]],
@@ -168,8 +171,8 @@ class WindowsAgentTests(unittest.TestCase):
             timeout = 120
             def __init__(self):
                 self.seen_timeout = None
-            def call(self, tool, arguments):
-                self.seen_timeout = self.timeout
+            def call(self, tool, arguments, timeout=None):
+                self.seen_timeout = timeout
                 return FakeResult()
         adapter = FakeAdapter()
         with patch("windows_agent.agent.api_request", return_value=[]):
@@ -188,7 +191,7 @@ class WindowsAgentTests(unittest.TestCase):
         class FakeAdapter:
             def __init__(self):
                 self.calls = []
-            def call(self, tool, arguments):
+            def call(self, tool, arguments, timeout=None):
                 self.calls.append(arguments["params"]["id"])
                 if arguments["params"]["id"] == "bad":
                     return FakeResult(False, error="Upwork returned 403")
