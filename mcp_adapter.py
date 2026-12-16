@@ -257,22 +257,25 @@ class CodexMCPAdapter:
                     event = json.loads(line)
                 except (TypeError, json.JSONDecodeError):
                     continue
-                if not isinstance(event, dict) or event.get("type") != "item.completed":
+                if not isinstance(event, dict):
                     continue
                 item = event.get("item")
                 if not isinstance(item, dict) or item.get("type") != "mcp_tool_call":
                     continue
+                call_id = str(item.get("id") or "")
+                if event.get("type") in {"item.started", "item.updated", "item.completed"} and call_id:
+                    if call_id not in completed_call_ids:
+                        completed_call_ids.add(call_id)
+                        if len(completed_call_ids) > 1:
+                            stop_process()
+                            return AdapterResult(False, error="Codex attempted more than one MCP tool call.",
+                                                 elapsed_seconds=time.monotonic() - started)
+                if event.get("type") != "item.completed":
+                    continue
 
                 server = item.get("server")
                 called_tool = item.get("tool")
-                call_id = str(item.get("id") or "")
                 completed_calls += 1
-                if call_id and call_id in completed_call_ids:
-                    stop_process()
-                    return AdapterResult(False, error="Codex emitted the same completed MCP call more than once.",
-                                         elapsed_seconds=time.monotonic() - started)
-                if call_id:
-                    completed_call_ids.add(call_id)
                 if completed_calls != 1:
                     stop_process()
                     return AdapterResult(False, error="Codex emitted more than one completed MCP tool call.",
