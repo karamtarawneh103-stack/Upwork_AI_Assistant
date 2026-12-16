@@ -6,6 +6,7 @@ with a constrained, read-only prompt and parses its JSONL final response.
 from __future__ import annotations
 
 import json
+import queue
 import shutil
 import subprocess
 import threading
@@ -105,6 +106,53 @@ class CodexMCPAdapter:
         except (OSError, subprocess.TimeoutExpired) as exc:
             return {"ok": False, "codex": None, "mcp": "unknown", "message": str(exc)}
 
+    @staticmethod
+    def _read_stdout_lines(stream, events: queue.Queue) -> None:
+        try:
+            for line in iter(stream.readline, ""):
+                events.put(("stdout", line))
+        finally:
+            events.put(("stdout_eof", ""))
+
+    @staticmethod
+    def _drain_stderr(stream, chunks: list[str]) -> None:
+        # Daemon thread: stderr must be drained even when stdout produces the
+        # MCP result first and the parent terminates Codex immediately.
+        try:
+            for line in iter(stream.readline, ""):
+                chunks.append(line)
+                if sum(map(len, chunks)) > 12000:
+                    joined = "".join(chunks)
+                    chunks[:] = [joined[-8000:]]
+        except (OSError, ValueError):
+            pass
+
+    @staticmethod
+    def _mcp_result_text(item: dict[str, Any]) -> str:
+        result = item.get("result")
+        if not isinstance(result, dict):
+            raise ValueError("The completed Upwork MCP call did not include a result object.")
+        if result.get("isError") or result.get("is_error") or result.get("error"):
+            raise ValueError("The Upwork MCP tool returned an error.")
+        if "structured_content" in result:
+            value = result["structured_content"]
+            return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        if "content" in result:
+            value = result["content"]
+            if isinstance(value, str):
+                return value
+            if isinstance(value, list):
+                text_parts = [
+                    part.get("text", "")
+                    for part in value
+                    if isinstance(part, dict) and isinstance(part.get("text"), str)
+                ]
+                if text_parts:
+                    return "\n".join(text_parts)
+                return json.dumps(value, ensure_ascii=False)
+            return json.dumps(value, ensure_ascii=False)
+        raise ValueError("The completed Upwork MCP call contained neither structured_content nor content.")
+
     def call(self, tool: str, arguments: dict[str, Any] | None = None,
              cancel_event: threading.Event | None = None) -> AdapterResult:
         if tool not in READ_ONLY_TOOLS:
@@ -119,16 +167,15 @@ class CodexMCPAdapter:
                 return AdapterResult(False, error="Upwork MCP read cancelled before it started.", cancelled=True)
             time.sleep(min(0.1, delay))
             delay = self.min_interval - (time.monotonic() - self._last_call)
+
         args_json = json.dumps(arguments or {}, ensure_ascii=False)
         account_note = (
             "For list_accounts, return the complete raw JSON from the MCP tool without summarizing or omitting fields. "
             "The agent needs org_uid and role internally to verify the selected account; these are not secrets and must "
             "be preserved exactly. Do not infer, redact, or manufacture fields. "
             if tool == "list_accounts" else
-            ("First call list_accounts. Continue only when exactly one eligible Freelancer account is returned. "
-             "If there are zero accounts, report that no eligible account is connected. If there is more than one, "
-             "do not choose one: stop and report that the user must select an account. For the single eligible "
-             "account, pass its org_uid as an explicit argument when the tool schema requires it. Use role to confirm account context, but do not add role as an argument unless the tool schema defines it. Never guess either value "
+            ("Use only the already verified Freelancer account context. Pass the supplied org_uid as an explicit "
+             "argument when the tool schema requires it. Never look up or select an account again, guess identifiers, "
              "or include account identifiers in user-facing result text. "
              if tool in {"find_jobs", "get_messages", "list_contracts", "list_milestones",
                          "list_freelancer_proposals", "list_offers", "get_profile",
@@ -136,49 +183,136 @@ class CodexMCPAdapter:
         )
         prompt = (
             "Use the configured Upwork MCP server only. " + account_note +
-            "Perform exactly this read-only tool call: "
-            f"{tool} with arguments {args_json}. Do not send, submit, edit, accept, save, "
-            "or perform any other write or financial action. Return the tool result as JSON "
-            "with no secrets. If the tool is unavailable or requires clarification, report that."
+            "Perform exactly one read-only tool call through MCP server codex_apps, tool upwork: "
+            f"{tool} with arguments {args_json}. Do not call any other tool or repeat the call. "
+            "Do not send, submit, edit, accept, save, or perform any other write or financial action. "
+            "Return the MCP tool result without summarizing it."
         )
+
         started = time.monotonic()
         proc = None
+        stderr_chunks: list[str] = []
+        events: queue.Queue = queue.Queue()
+        stdout_thread = None
+        stderr_thread = None
+
+        def stop_process() -> None:
+            if proc is None:
+                return
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+
         try:
             proc = subprocess.Popen(
                 [self.executable, "exec", "--json", "--ephemeral", "--sandbox", "read-only",
                  "--skip-git-repo-check", "-C", self.cwd, prompt],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                encoding="utf-8", errors="replace", cwd=self.cwd)
-            stdout, stderr, cancelled, timed_out = _communicate_cancellable(
-                proc, started + self.timeout, cancel_event)
-            if cancelled:
-                return AdapterResult(False, text=self._last_assistant_text(stdout),
-                                     error="Upwork MCP read cancelled by the user.",
-                                     elapsed_seconds=time.monotonic() - started, cancelled=True)
-            if timed_out:
-                return AdapterResult(False, error=f"Codex CLI timed out after {self.timeout} seconds: {(stderr or stdout)[-1200:]}",
-                                     elapsed_seconds=time.monotonic() - started)
-            self._last_call = time.monotonic()
-            elapsed = self._last_call - started
-            final = self._last_assistant_text(stdout)
-            if proc.returncode != 0:
-                return AdapterResult(False, text=final, error=(stderr or final or
-                                        "Codex CLI returned a non-zero exit status.")[-3000:],
-                                     elapsed_seconds=elapsed)
-            if not final:
-                diagnostics = self._jsonl_diagnostics(stdout)
-                stderr_summary = self._safe_diagnostic(stderr)
-                detail = "Codex CLI returned no final response. " + diagnostics
-                if stderr_summary:
-                    detail += " stderr: " + stderr_summary
-                return AdapterResult(False, error=detail[:3000], elapsed_seconds=elapsed)
-            return AdapterResult(True, text=final, elapsed_seconds=elapsed)
-        except OSError as exc:
-            if proc and proc.poll() is None:
-                proc.kill()
-                proc.communicate()
-            return AdapterResult(False, error=f"Could not run Codex CLI: {exc}",
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace", cwd=self.cwd, bufsize=1,
+            )
+            stdout_thread = threading.Thread(
+                target=self._read_stdout_lines, args=(proc.stdout, events), daemon=True
+            )
+            stderr_thread = threading.Thread(
+                target=self._drain_stderr, args=(proc.stderr, stderr_chunks), daemon=True
+            )
+            stdout_thread.start()
+            stderr_thread.start()
+
+            completed_call_ids: set[str] = set()
+            completed_calls = 0
+            stdout_eof = False
+            while not stdout_eof:
+                if cancel_event and cancel_event.is_set():
+                    stop_process()
+                    return AdapterResult(False, error="Upwork MCP read cancelled by the user.",
+                                         elapsed_seconds=time.monotonic() - started, cancelled=True)
+                remaining = self.timeout - (time.monotonic() - started)
+                if remaining <= 0:
+                    stop_process()
+                    diagnostic = self._safe_diagnostic("".join(stderr_chunks))
+                    return AdapterResult(False, error=f"Codex CLI timed out after {self.timeout} seconds."
+                                         + (f" {diagnostic}" if diagnostic else ""),
+                                         elapsed_seconds=time.monotonic() - started)
+                try:
+                    kind, line = events.get(timeout=min(0.2, remaining))
+                except queue.Empty:
+                    if proc.poll() is not None and not stdout_thread.is_alive():
+                        break
+                    continue
+                if kind == "stdout_eof":
+                    stdout_eof = True
+                    continue
+                try:
+                    event = json.loads(line)
+                except (TypeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(event, dict) or event.get("type") != "item.completed":
+                    continue
+                item = event.get("item")
+                if not isinstance(item, dict) or item.get("type") != "mcp_tool_call":
+                    continue
+
+                server = item.get("server")
+                called_tool = item.get("tool")
+                call_id = str(item.get("id") or "")
+                completed_calls += 1
+                if call_id and call_id in completed_call_ids:
+                    stop_process()
+                    return AdapterResult(False, error="Codex emitted the same completed MCP call more than once.",
+                                         elapsed_seconds=time.monotonic() - started)
+                if call_id:
+                    completed_call_ids.add(call_id)
+                if completed_calls != 1:
+                    stop_process()
+                    return AdapterResult(False, error="Codex emitted more than one completed MCP tool call.",
+                                         elapsed_seconds=time.monotonic() - started)
+                if server != "codex_apps" or called_tool != "upwork":
+                    stop_process()
+                    return AdapterResult(False, error="The MCP result did not match the required codex_apps/upwork server and tool.",
+                                         elapsed_seconds=time.monotonic() - started)
+                try:
+                    result_text = self._mcp_result_text(item)
+                except (TypeError, ValueError) as exc:
+                    stop_process()
+                    return AdapterResult(False, error=str(exc),
+                                         elapsed_seconds=time.monotonic() - started)
+
+                # The result is authoritative at item.completed; do not wait for
+                # turn.completed, which some Codex CLI versions never emit.
+                stop_process()
+                self._last_call = time.monotonic()
+                return AdapterResult(True, text=result_text,
+                                     elapsed_seconds=self._last_call - started)
+
+            stop_process()
+            stderr_summary = self._safe_diagnostic("".join(stderr_chunks))
+            detail = "Codex CLI exited without a matching completed codex_apps/upwork MCP call."
+            if stderr_summary:
+                detail += " stderr: " + stderr_summary
+            return AdapterResult(False, error=detail,
                                  elapsed_seconds=time.monotonic() - started)
+        except OSError as exc:
+            stop_process()
+            return AdapterResult(False, error=f"Could not run Codex CLI: {self._safe_diagnostic(str(exc))}",
+                                 elapsed_seconds=time.monotonic() - started)
+        finally:
+            if proc is not None:
+                stop_process()
+            if stdout_thread and stdout_thread.is_alive():
+                stdout_thread.join(timeout=0.5)
+            if stderr_thread and stderr_thread.is_alive():
+                stderr_thread.join(timeout=0.5)
 
     def text_task(self, instruction: str, content: str,
                   cancel_event: threading.Event | None = None) -> AdapterResult:
