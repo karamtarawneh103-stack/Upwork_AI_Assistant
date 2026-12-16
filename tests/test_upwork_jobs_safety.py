@@ -4,12 +4,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "supabase" / "migrations" / "20261215120000_create_safe_upwork_jobs.sql"
+PUBLISHED_AT_MIGRATION = ROOT / "supabase" / "migrations" / "20261216121500_refresh_upwork_published_at.sql"
 
 
 class UpworkJobsProtectionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sql = MIGRATION.read_text(encoding="utf-8").lower()
+        cls.published_at_sql = PUBLISHED_AT_MIGRATION.read_text(encoding="utf-8").lower()
 
     def test_migration_never_drops_existing_tables(self):
         self.assertNotIn("drop table", self.sql)
@@ -26,6 +28,15 @@ class UpworkJobsProtectionTests(unittest.TestCase):
         self.assertIn("description_clean = case", update_clause)
         self.assertIn("description_status = case", update_clause)
         self.assertIn("description_status = 'incomplete'", update_clause)
+
+    def test_publication_timestamp_refresh_uses_source_payload_and_never_sync_time(self):
+        self.assertIn("source_payload->>'publisheddatetime'", self.published_at_sql)
+        self.assertIn("source_payload #>> '{data,marketplacejobposting,publisheddatetime}'", self.published_at_sql)
+        self.assertIn("set published_at = case", self.published_at_sql)
+        self.assertIn("else null", self.published_at_sql)
+        self.assertIn("published_at = coalesce(excluded.published_at, public.upwork_jobs.published_at)", self.published_at_sql)
+        self.assertNotIn("created_at", self.published_at_sql)
+        self.assertNotIn("last_synced_at = excluded.published_at", self.published_at_sql)
 
     def test_table_is_user_isolated_with_rls(self):
         self.assertIn("alter table public.upwork_jobs enable row level security", self.sql)
