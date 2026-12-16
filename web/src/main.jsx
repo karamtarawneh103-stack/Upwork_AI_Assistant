@@ -269,7 +269,9 @@ function App() {
       const rows = await apiRequest("/api/v1/upwork-jobs?" + params.toString());
       setUpworkJobs(Array.isArray(rows) ? rows : []);
     } catch (error) {
-      setWorkspaceMessage("تعذر قراءة الوظائف المحفوظة محلياً: " + error.message);
+      const message = "تعذر قراءة الوظائف المحفوظة محلياً: " + error.message;
+      setWorkspaceMessage(message);
+      pushToast("error", message);
     } finally { setUpworkJobsLoading(false); }
   }
 
@@ -283,12 +285,20 @@ function App() {
 
   async function updateUpworkJob(item, updates) {
     try {
-      await apiRequest("/api/v1/upwork-jobs/" + encodeURIComponent(item.upwork_job_id), {
+      const rows = await apiRequest("/api/v1/upwork-jobs/" + encodeURIComponent(item.upwork_job_id), {
         method: "PATCH", body: JSON.stringify(updates)
       });
+      if (!Array.isArray(rows) || rows.length === 0) {
+        throw new Error("لم يعثر الخادم على سجل الوظيفة ضمن الوظائف المحفوظة لهذا الحساب.");
+      }
       await loadUpworkJobs();
       setWorkspaceMessage("تم حفظ التغيير في بياناتك المحلية دون تعديل بيانات Upwork.");
-    } catch (error) { setWorkspaceMessage("تعذر حفظ التغيير: " + error.message); }
+      pushToast("success", "تم حفظ التغيير في سجل الوظيفة.");
+    } catch (error) {
+      const message = "تعذر حفظ التغيير: " + error.message;
+      setWorkspaceMessage(message);
+      pushToast("error", message);
+    }
   }
 
   async function fetchFullJobDetails(item) {
@@ -362,7 +372,7 @@ function App() {
   // DB-first: page entry and filter changes read Supabase only; no Upwork request is issued here.
   useEffect(() => { loadUpworkJobs(); }, [session?.access_token, jobFilters]);
 
-  // Load decisions independently so an unrelated workspace/API failure cannot hide saved jobs.
+  // Load only this account's decisions; surface both PostgREST errors and network failures.
   useEffect(() => {
     let active = true;
     if (!session?.user?.id || !supabase) {
@@ -373,21 +383,27 @@ function App() {
       return () => { active = false; };
     }
     setDecisionsLoading(true);
-    supabase.from("opportunity_decisions")
-      .select("external_job_id,title,status,job_url,description,original_payload,updated_at")
-      .order("updated_at", { ascending: false })
-      .then(({ data, error }) => {
+    void (async () => {
+      try {
+        const { data, error } = await supabase.from("opportunity_decisions")
+          .select("user_id,external_job_id,title,status,job_url,description,original_payload,updated_at")
+          .eq("user_id", session.user.id)
+          .order("updated_at", { ascending: false });
         if (!active) return;
-        if (error) {
-          setWorkspaceMessage("تعذر تحميل قرارات الوظائف المحفوظة: " + error.message);
-          return;
-        }
-        const rows = data || [];
+        if (error) throw error;
+        const rows = (data || []).filter((row) => row.user_id === session.user.id);
         setOpportunityDecisions(Object.fromEntries(rows.map((row) => [row.external_job_id, row.status])));
         setSavedOpportunities(rows.filter((row) => row.status === "interested"));
         setIgnoredOpportunities(rows.filter((row) => row.status === "ignored"));
-      })
-      .finally(() => { if (active) setDecisionsLoading(false); });
+      } catch (error) {
+        if (!active) return;
+        const message = "تعذر تحميل الوظائف المهتم بها: " + (error?.message || String(error));
+        setWorkspaceMessage(message);
+        pushToast("error", message);
+      } finally {
+        if (active) setDecisionsLoading(false);
+      }
+    })();
     return () => { active = false; };
   }, [session?.user?.id]);
 
@@ -813,44 +829,73 @@ function App() {
   }
 
   async function saveLiveOpportunityDecision(item, status) {
-    const externalJobId = item.id || item.job_id || item.url || item.job_url || item.link;
-    if (!session?.user || !supabase) {
-      setWorkspaceMessage("سجّل الدخول لحفظ قرارك في حسابك.");
+    // Prefer the canonical Upwork identifier; item.id may be an internal row ID.
+    const externalJobId = item?.upwork_job_id || item?.external_job_id || item?.id ||
+      item?.job_id || item?.url || item?.job_url || item?.link;
+    if (!session?.user?.id || !supabase) {
+      const message = "سجّل الدخول لحفظ قرارك في حسابك.";
+      setWorkspaceMessage(message);
+      pushToast("error", message);
       return;
     }
     if (!externalJobId) {
-      setWorkspaceMessage("لم يزوّد مصدر Upwork هذه الوظيفة بمعرّف ثابت؛ لم نحفظ قراراً قد يرتبط بوظيفة أخرى.");
+      const message = "لم يزوّد مصدر Upwork هذه الوظيفة بمعرّف ثابت؛ لم نحفظ قراراً قد يرتبط بوظيفة أخرى.";
+      setWorkspaceMessage(message);
+      pushToast("error", message);
       return;
     }
     try {
+      const normalizedId = String(externalJobId).trim();
       const existing = [...savedOpportunities, ...ignoredOpportunities]
-        .find((row) => String(row.external_job_id) === String(externalJobId));
+        .find((row) => String(row.external_job_id) === normalizedId);
       const preservedDescription = getJobDescription(item) || getJobDescription(existing) || existing?.description || "";
       const preservedPayload = mergeJobPayload(existing?.original_payload || {}, item || {});
       const { data, error } = await supabase.from("opportunity_decisions").upsert({
         user_id: session.user.id,
-        external_job_id: String(externalJobId),
-        title: item.title || existing?.title || "وظيفة على Upwork",
+        external_job_id: normalizedId,
+        title: item?.title || existing?.title || "وظيفة على Upwork",
         status,
-        job_url: item.url || item.job_url || item.link || existing?.job_url || null,
-        // A partial refresh must never erase a previously captured full description.
+        job_url: item?.url || item?.job_url || item?.link || existing?.job_url || null,
         description: preservedDescription || null,
         original_payload: preservedPayload
       }, { onConflict: "user_id,external_job_id" })
-        .select("external_job_id,title,status,job_url,description,original_payload,updated_at").single();
+        .select("user_id,external_job_id,title,status,job_url,description,original_payload,updated_at")
+        .single();
       if (error) throw error;
-      setOpportunityDecisions((current) => ({ ...current, [String(externalJobId)]: status }));
+      if (!data || data.user_id !== session.user.id || data.external_job_id !== normalizedId) {
+        throw new Error("لم يؤكد Supabase حفظ القرار ضمن حساب المستخدم الحالي.");
+      }
+      setOpportunityDecisions((current) => ({ ...current, [normalizedId]: status }));
       setSavedOpportunities((current) => status === "interested"
-        ? [data, ...current.filter((row) => row.external_job_id !== data.external_job_id)]
-        : current.filter((row) => row.external_job_id !== String(externalJobId)));
+        ? [data, ...current.filter((row) => row.external_job_id !== normalizedId)]
+        : current.filter((row) => row.external_job_id !== normalizedId));
       setIgnoredOpportunities((current) => status === "ignored"
-        ? [data, ...current.filter((row) => row.external_job_id !== data.external_job_id)]
-        : current.filter((row) => row.external_job_id !== String(externalJobId)));
-      setWorkspaceMessage(status === "interested"
+        ? [data, ...current.filter((row) => row.external_job_id !== normalizedId)]
+        : current.filter((row) => row.external_job_id !== normalizedId));
+
+      let backendWarning = "";
+      if (item?.upwork_job_id) {
+        try {
+          const updatedRows = await apiRequest("/api/v1/upwork-jobs/" + encodeURIComponent(item.upwork_job_id), {
+            method: "PATCH", body: JSON.stringify({ user_status: status })
+          });
+          if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+            throw new Error("لم يعثر الخادم على سجل الوظيفة ضمن الوظائف المحفوظة لهذا الحساب.");
+          }
+          await loadUpworkJobs();
+        } catch (error) {
+          backendWarning = " حُفظت في قائمة المهتم بها، لكن تعذر مزامنة حالة سجل Upwork: " + error.message;
+        }
+      }
+      const successMessage = status === "interested"
         ? "حُفظت الوظيفة ضمن الوظائف المهتم بها في حسابك."
-        : "حُفظت الوظيفة ضمن الوظائف التي تجاهلتها في حسابك. يمكنك تغيير القرار لاحقاً.");
+        : "حُفظت الوظيفة ضمن الوظائف التي تجاهلتها في حسابك. يمكنك تغيير القرار لاحقاً.";
+      setWorkspaceMessage(successMessage + backendWarning);
+      pushToast(backendWarning ? "warning" : "success", successMessage + backendWarning);
     } catch (error) {
-      setWorkspaceMessage("تعذر حفظ القرار: " + error.message);
+      const message = "تعذر حفظ القرار: " + (error?.message || String(error));
+      setWorkspaceMessage(message);
+      pushToast("error", message);
     }
   }
 
@@ -1224,7 +1269,7 @@ function App() {
           })[activePage]}</h1></div>
           <div className="topbar-actions">
             <span className={"agent-status-pill " + agentStatus} title={agentLastSeen ? "آخر نبض: " + new Date(agentLastSeen).toLocaleString() : "حالة Windows Agent"}><i /> Windows Agent: {agentStatus === "online" ? "متصل" : agentStatus === "offline" ? "غير متصل" : agentStatus === "checking" ? "جارٍ الفحص" : "غير معروف"}</span>
-            <button type="button" className="notification-bell" onClick={() => setNotificationsOpen((v) => !v)} aria-label="الإشعارات">♢<span>{toasts.length}</span></button>
+            <button type="button" className="notification-bell" onClick={() => setNotificationsOpen((v) => !v)} aria-label="الإشعارات" aria-expanded={notificationsOpen}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg><span>{toasts.length}</span></button>
             <button type="button" className="notification-permission" onClick={enableBrowserNotifications}>{browserNotifications ? "إشعارات المتصفح مفعّلة" : "تفعيل إشعارات المتصفح"}</button>
             <button type="button" className="gemini-icon-button" onClick={testGeminiProvider} disabled={!session?.access_token || geminiTestBusy} title={geminiTestBusy ? "جارٍ اختبار Gemini" : "اختبار Gemini"} aria-label="اختبار Gemini">✦</button>
             <button type="button" className="theme-toggle" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "تفعيل الوضع الفاتح" : "تفعيل الوضع الداكن"} aria-pressed={theme === "light"} aria-live="polite" title={theme === "dark" ? "التبديل إلى الوضع الفاتح" : "التبديل إلى الوضع الداكن"}>{theme === "dark" ? "☀ فاتح" : "☾ داكن"}</button>
@@ -1356,10 +1401,12 @@ function App() {
           <label className="field"><span>أقصى عدد عروض</span><input type="number" min="0" value={filters.max_proposals} onChange={(e) => update("max_proposals", e.target.value)} placeholder="—" /></label>
           <label className="field"><span>توثيق وسيلة الدفع</span><select value={filters.client_payment_verified} onChange={(e) => update("client_payment_verified", e.target.value)}><option value="">الكل</option><option value="true">موثقة</option><option value="false">غير موثقة</option></select></label>
           <label className="field"><span>عقد قابل للتحول إلى توظيف</span><select value={filters.contract_to_hire} onChange={(e) => update("contract_to_hire", e.target.value)}><option value="">الكل</option><option value="true">نعم</option><option value="false">لا</option></select></label>
-          <label className="field"><span>ترتيب النتائج</span><select value={filters.sort_by} onChange={(e) => update("sort_by", e.target.value)}><option value="newest">الأحدث</option><option value="budget_high">الميزانية الأعلى</option><option value="budget_low">الميزانية الأقل</option><option value="client_spend">إنفاق العميل</option><option value="best_match">أفضل مطابقة</option></select></label>
-          <div className="form-actions">
-            <button className="primary-button" type="submit" disabled={loading || sourceSearchBusy || !session}>{loading || sourceSearchBusy ? "جارٍ التحقق من المصدر..." : "بحث بالمعايير المحددة ←"}</button>
-            <button className="text-button" type="button" onClick={() => setFilters(initialFilters)}>مسح الفلاتر</button>
+          <div className="filters-card-footer">
+            <label className="field"><span>ترتيب النتائج</span><select value={filters.sort_by} onChange={(e) => update("sort_by", e.target.value)}><option value="newest">الأحدث</option><option value="budget_high">الميزانية الأعلى</option><option value="budget_low">الميزانية الأقل</option><option value="client_spend">إنفاق العميل</option><option value="best_match">أفضل مطابقة</option></select></label>
+            <div className="form-actions">
+              <button className="primary-button" type="submit" disabled={loading || sourceSearchBusy || !session}>{loading || sourceSearchBusy ? "جارٍ التحقق من المصدر..." : "بحث بالمعايير المحددة ←"}</button>
+              <button className="text-button" type="button" onClick={() => setFilters(initialFilters)}>مسح الفلاتر</button>
+            </div>
           </div>
         </form>
 
@@ -1463,8 +1510,8 @@ function App() {
                     <div className="form-actions live-job-actions">
                       <button type="button" className="primary-button job-primary-action" onClick={() => analyzeOpportunity(item, actionKey)} disabled={!session || !decisionId || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل الفرصة"}</button>
                 <button type="button" className="secondary-button job-primary-action" onClick={() => prepareLiveJobProposal(item)} disabled={!session || !decisionId}>إعداد العرض</button>
-                      <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "interested" })} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم" : "مهتم"}</button>
-                      <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "ignored" })} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
+                      <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "interested")} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم" : "مهتم"}</button>
+                      <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => saveLiveOpportunityDecision(item, "ignored")} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
                       <button type="button" className={decision === "applied" ? "decision-button selected" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "applied" })} disabled={!session || !decisionId}>{decision === "applied" ? "✓ سُجّل التقديم" : "تسجيل: تم التقديم"}</button>
                       {url && <a className="decision-button job-open-link" href={url} target="_blank" rel="noreferrer">فتح على Upwork ↗</a>}
                       <button type="button" className="saved-delete" onClick={() => deleteSavedUpworkJob(item)}>حذف من الوظائف المحفوظة</button>
