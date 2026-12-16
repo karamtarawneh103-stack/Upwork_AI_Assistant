@@ -368,3 +368,21 @@ input[type="checkbox"] { width: auto; accent-color: var(--accent); }
   .compact-workflow > i { width: 12px; flex-basis: 12px; }
   .agent-job-summary { flex-direction: column; }
 }
+
+/* Restore flex workflow display under page-scoped visibility rules. */
+.main-content[data-page="opportunities"] > .compact-workflow { display: flex; }
+.agent-job-card > summary { list-style: none; }
+.agent-job-card > summary::-webkit-details-marker { display: none; }
+.saved-opportunity-card {
+  direction: rtl;
+  text-align: right;
+}
+.saved-opportunity-card > div:first-child {
+  display: grid;
+  gap: 6px;
+  text-align: right;
+}
+.saved-opportunity-actions {
+  direction: rtl;
+  justify-content: flex-start;
+}
