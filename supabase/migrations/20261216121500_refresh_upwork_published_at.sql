@@ -22,9 +22,9 @@ with source_dates as (
 )
 update public.upwork_jobs as jobs
 set published_at = case
-    when source_dates.raw_published_at ~ '^[0-9]{13}'
+    when length(source_dates.raw_published_at) = 13 and source_dates.raw_published_at !~ '[^0-9]'
         then to_timestamp(source_dates.raw_published_at::numeric / 1000)
-    when source_dates.raw_published_at ~ '^[0-9]{10}'
+    when length(source_dates.raw_published_at) = 10 and source_dates.raw_published_at !~ '[^0-9]'
         then to_timestamp(source_dates.raw_published_at::numeric)
     when source_dates.raw_published_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*([zZ]|[+-][0-9]{2}:?[0-9]{2})'
         then source_dates.raw_published_at::timestamptz
