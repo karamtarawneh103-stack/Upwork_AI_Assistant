@@ -108,8 +108,9 @@ class AdapterSafetyTests(unittest.TestCase):
             f"sys.stdout.write({lines!r} + '\\n'); sys.stdout.flush()\n"
             f"time.sleep({sleep_after})\n"
         )
+        real_popen = subprocess.Popen
         def popen(*args, **kwargs):
-            return subprocess.Popen(
+            return real_popen(
                 [sys.executable, "-u", "-c", script],
                 stdin=kwargs.get("stdin"), stdout=kwargs.get("stdout"),
                 stderr=kwargs.get("stderr"), text=True,
