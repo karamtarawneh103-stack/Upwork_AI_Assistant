@@ -16,6 +16,7 @@ test("reads canonical published_at or explicit fields from the original Upwork p
   assert.equal(getUpworkPublishedAt({ source_payload: { publishedDateTime: "2026-12-15T10:00:00Z" } }), "2026-12-15T10:00:00Z");
   assert.equal(getUpworkPublishedAt({ source_payload: { publishedOn: "2026-12-15T10:00:00Z" } }), "2026-12-15T10:00:00Z");
   assert.equal(getUpworkPublishedAt({ source_payload: { createdOn: "2026-12-15T10:00:00Z" } }), "2026-12-15T10:00:00Z");
+  assert.equal(getUpworkPublishedAt({ source_payload: { data: { marketplaceJobPosting: { publishedOn: "2026-12-15T10:00:00Z" } } } }), "2026-12-15T10:00:00Z");
 });
 
 test("formats the timestamp in the browser's local timezone", () => {
