@@ -316,6 +316,15 @@ class CodexMCPAdapter:
                 stdout_thread.join(timeout=0.5)
             if stderr_thread and stderr_thread.is_alive():
                 stderr_thread.join(timeout=0.5)
+            # Explicitly close both pipe handles after the child and drainers
+            # have been stopped; this avoids ResourceWarning on all platforms.
+            if proc is not None:
+                for stream in (proc.stdout, proc.stderr):
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except OSError:
+                            pass
 
     def text_task(self, instruction: str, content: str,
                   cancel_event: threading.Event | None = None) -> AdapterResult:
