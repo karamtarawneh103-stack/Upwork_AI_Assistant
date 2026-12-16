@@ -899,6 +899,34 @@ function App() {
     }
   }
 
+  async function deleteOpportunityDecision(item) {
+    const externalJobId = String(item?.external_job_id || "").trim();
+    if (!session?.user?.id || !externalJobId) {
+      const message = "تعذر تحديد الوظيفة أو حساب المستخدم لحذف القرار.";
+      setWorkspaceMessage(message);
+      pushToast("error", message);
+      return;
+    }
+    if (!window.confirm("هل تريد حذف قرار تجاهل هذه الوظيفة نهائياً من قائمتك؟")) return;
+    try {
+      await apiRequest("/api/v1/opportunity-decisions/" + encodeURIComponent(externalJobId), {
+        method: "DELETE"
+      });
+      setIgnoredOpportunities((current) => current.filter((row) => row.external_job_id !== externalJobId));
+      setOpportunityDecisions((current) => {
+        const next = { ...current };
+        delete next[externalJobId];
+        return next;
+      });
+      pushToast("success", "تم حذف قرار الوظيفة من قائمتك.");
+      setWorkspaceMessage("تم حذف قرار الوظيفة بنجاح.");
+    } catch (error) {
+      const message = "تعذر حذف قرار الوظيفة: " + (error?.message || String(error));
+      setWorkspaceMessage(message);
+      pushToast("error", message);
+    }
+  }
+
   function prepareLiveJobProposal(item) {
     const jobId = String(item?.id || item?.job_id || item?.external_job_id || "");
     const savedRecord = [...savedOpportunities, ...ignoredOpportunities].find((row) => String(row.external_job_id) === jobId);
@@ -1313,6 +1341,7 @@ function App() {
                   <div className="saved-opportunity-actions">
                     {item.job_url && <a className="decision-button" href={item.job_url} target="_blank" rel="noreferrer">فتح الوظيفة على Upwork ↗</a>}
                     <button type="button" className="decision-button selected" onClick={() => saveLiveOpportunityDecision({ id: item.external_job_id, title: item.title, url: item.job_url }, "interested")}>إعادة إلى المهتم بها</button>
+                    <button type="button" className="danger-button" onClick={() => deleteOpportunityDecision(item)}>حذف</button>
                   </div>
                 </article>)}</div>}
             </section>
