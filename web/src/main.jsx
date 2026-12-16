@@ -39,14 +39,16 @@ function displayJobValue(value) {
   return "";
 }
 function sanitizeJobText(value) {
-  return displayJobValue(value).replace(/<\\/?untrusted_participant_content>/gi, "").trim();
+  return displayJobValue(value).replace(/<\/?untrusted_participant_content>/gi, "").trim();
 }
 function formatExperienceLabel(value) {
   const raw = displayJobValue(value).trim();
   const labels = {
     entry_level: "مبتدئ",
     intermediate: "متوسط",
-    expert: "خبير"
+    expert: "خبير",
+    full_time: "دوام كامل",
+    part_time: "دوام جزئي"
   };
   return labels[raw.toLowerCase()] || raw;
 }
@@ -1523,7 +1525,7 @@ function App() {
                   .filter(Boolean).slice(0, 6);
                 const budget = displayJobValue(item.budget);
                 const budgetType = item.budget_type || item.budgetType || item.job_type || "";
-                const budgetTypeLabel = /hour/i.test(String(budgetType)) ? "Hourly" : /fixed/i.test(String(budgetType)) ? "Fixed" : "";
+                const budgetTypeLabel = /hour/i.test(String(budgetType)) ? "Hourly" : /fixed/i.test(String(budgetType)) ? "Fixed" : formatExperienceLabel(budgetType) !== displayJobValue(budgetType).trim() ? formatExperienceLabel(budgetType) : "";
                 const experience = item.experience_level || item.experienceLevel;
                 const duration = item.duration || item.durationLabel;
                 const engagement = item.engagement || item.hours_per_week || item.hoursPerWeek;
