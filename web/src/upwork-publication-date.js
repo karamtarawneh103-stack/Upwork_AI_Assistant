@@ -4,8 +4,18 @@ export function getUpworkPublishedAt(job) {
   if (!job || typeof job !== "object") return null;
   if (job.published_at) return job.published_at;
   const source = job.source_payload && typeof job.source_payload === "object" ? job.source_payload : {};
-  for (const field of SOURCE_PUBLICATION_FIELDS) {
-    if (source[field]) return source[field];
+  const sourceObjects = [
+    source,
+    source.marketplaceJobPosting,
+    source.data?.marketplaceJobPosting,
+    source.jobPosting,
+    source.data?.jobPosting
+  ];
+  for (const sourceObject of sourceObjects) {
+    if (!sourceObject || typeof sourceObject !== "object") continue;
+    for (const field of SOURCE_PUBLICATION_FIELDS) {
+      if (sourceObject[field]) return sourceObject[field];
+    }
   }
   return null;
 }
