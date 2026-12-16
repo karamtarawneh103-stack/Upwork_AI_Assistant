@@ -69,6 +69,7 @@ a { color: var(--accent-hover); }
 .sidebar nav button:hover { background: #ffffff0b; color: #fff; }
 .sidebar nav button.active { background: #0d948822; border-color: #14b8a633; color: #fff; box-shadow: inset -3px 0 #14b8a6, 0 0 18px #0d948812; }
 .nav-count { min-width: 21px; height: 20px; padding: 0 6px; border-radius: 20px; display: inline-grid; place-items: center; background: #1f3442; color: #8de7dc; font-size: 10px; font-weight: 700; }
+.nav-count.has-count { background: #0d9488; color: #fff; box-shadow: 0 0 0 1px #14b8a655; }
 .sidebar-account { margin-top: auto; background: #101827; border: 1px solid #1f2937; padding: 13px; border-radius: 12px; font-size: 11px; color: #a8b5c8; }
 .sidebar-account p { overflow-wrap: anywhere; line-height: 1.7; }
 .sidebar-account-top { display: flex; align-items: center; gap: 7px; color: #f8fafc; }
@@ -113,6 +114,10 @@ a { color: var(--accent-hover); }
 .filters-card, .upwork-db-filter-panel, .agent-job-card, .task-card, .proposal-editor-panel, .proposal-library, .account-card { background: var(--surface); border: 1px solid var(--border); }
 .filters-card, .upwork-db-filter-panel { padding: 17px; }
 .filters-grid, .job-db-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 13px; }
+.job-db-filter-grid { align-items: end; }
+.job-db-filter-grid .job-sort-field { max-width: 260px; }
+.saved-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 13px; }
+.saved-presets .text-button { margin-inline-start: auto; }
 .field { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
 input, select, textarea { width: 100%; min-width: 0; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 9px; color: #f1f5f9; padding: 10px 12px; outline: none; }
 [data-theme="light"] input, [data-theme="light"] select, [data-theme="light"] textarea { color: var(--text); }
@@ -324,6 +329,12 @@ input[type="checkbox"] { width: auto; accent-color: var(--accent); }
 }
 .agent-job-summary-main > strong { text-align: right; overflow-wrap: anywhere; }
 .agent-job-summary-meta { justify-content: flex-start; text-align: right; }
+.agent-job-summary-excerpt { display: block; max-width: 100%; color: var(--muted); font-size: 11px; line-height: 1.7; }
+.agent-job-summary-skills { display: flex; flex-wrap: wrap; gap: 5px; }
+.agent-job-skill-chip { padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: 20px; background: var(--surface-2); color: var(--text); font-size: 10px; }
+.agent-job-decision-chip { padding: 3px 8px; border-radius: 20px; font-size: 10px; }
+.agent-job-decision-chip.interested { background: #064e3b; color: #a7f3d0; }
+.agent-job-decision-chip.ignored { background: #3f1d24; color: #fecdd3; }
 .agent-job-expand-hint {
   display: inline-flex;
   align-items: center;
