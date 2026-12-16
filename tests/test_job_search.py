@@ -82,7 +82,40 @@ class CanonicalJobNormalizerTests(unittest.TestCase):
         from job_search import normalize_upwork_job
         row = normalize_upwork_job({"id": "125", "title": "QA", "proposal_count": 7, "created_at": 1797330000})
         self.assertEqual((row["proposals_min"], row["proposals_max"]), (7, 7))
-        self.assertTrue(row["published_at"].endswith("+00:00"))
+        self.assertIsNone(row["published_at"], "Database created_at is not an Upwork publication timestamp.")
+        self.assertTrue(row["fetched_at"].endswith("+00:00"))
+
+    def test_extracts_upwork_camel_case_publication_timestamps(self):
+        from job_search import normalize_upwork_job
+        cases = (
+            ("publishedDateTime", "2026-12-15T10:00:00Z"),
+            ("publishedOn", "2026-12-15T11:00:00+01:00"),
+            ("createdDateTime", "2026-12-15T10:00:00Z"),
+            ("published_at", "2026-12-15T10:00:00Z"),
+        )
+        for field, value in cases:
+            with self.subTest(field=field):
+                row = normalize_upwork_job({"id": field, "title": "Timestamp source", field: value})
+                self.assertEqual(row["published_at"], "2026-12-15T10:00:00+00:00")
+
+    def test_nested_marketplace_publication_timestamp_is_extracted(self):
+        from job_search import normalize_upwork_job
+        row = normalize_upwork_job({
+            "data": {"marketplaceJobPosting": {
+                "id": "nested-date", "title": "Nested timestamp",
+                "publishedDateTime": "2026-12-15T10:00:00Z",
+            }}
+        })
+        self.assertEqual(row["published_at"], "2026-12-15T10:00:00+00:00")
+
+    def test_missing_publication_timestamp_stays_null_despite_sync_time(self):
+        from job_search import normalize_upwork_job
+        row = normalize_upwork_job(
+            {"id": "no-published-date", "title": "No source date"},
+            fetched_at="2026-12-16T09:30:00Z",
+        )
+        self.assertIsNone(row["published_at"])
+        self.assertEqual(row["fetched_at"], "2026-12-16T09:30:00+00:00")
 
     def test_missing_identity_is_rejected(self):
         from job_search import normalize_upwork_job, JobReadError
