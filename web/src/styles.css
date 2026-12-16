@@ -401,12 +401,12 @@ input[type="checkbox"] { width: auto; accent-color: var(--accent); }
 
 
 /* Requested job-card readability and footer alignment. */
-.agent-job-summary-main > strong { font-size: 16px; }
-.agent-job-summary-meta { font-size: 13px; }
-.agent-job-summary-excerpt { font-size: 14px; }
+.agent-job-summary-main > strong { font-size: 17px; }
+.agent-job-summary-meta { font-size: 14px; }
+.agent-job-summary-excerpt { font-size: 15px; }
 .agent-job-summary-excerpt small { font-size: inherit; }
-.agent-job-summary-skills { font-size: 13px; }
-.agent-job-skill-chip { font-size: 12px; }
+.agent-job-summary-skills { font-size: 14px; }
+.agent-job-skill-chip { font-size: 13px; }
 .agent-job-meta {
   display: flex;
   flex-wrap: wrap;
@@ -418,12 +418,13 @@ input[type="checkbox"] { width: auto; accent-color: var(--accent); }
   border-radius: 999px;
   background: #161f30;
   border: 1px solid #2b394f;
-  font-size: 13px;
+  font-size: 14px;
 }
 .agent-job-details[open] .agent-job-summary-excerpt { display: none; }
+.agent-job-description p { font-size: calc(1em + 1px); }
 .agent-job-description p,
 .agent-job-summary-excerpt { unicode-bidi: plaintext; }
-.agent-job-skills { font-size: 14px; }
+.agent-job-skills { font-size: 15px; }
 .agent-client-rating { font-size: 13px; }
 .agent-client-rating-value { color: var(--heading); font-size: 13px; font-weight: 700; }
 .agent-client-rating-value::first-letter { color: #f5c542; }
