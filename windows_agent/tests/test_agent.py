@@ -120,6 +120,67 @@ class WindowsAgentTests(unittest.TestCase):
             self.assertNotIn(flag, result["results"][0])
         self.assertNotIn("detail_fetch_errors", result)
 
+
+    def test_overall_detail_deadline_skips_remaining_jobs_and_reports_each_skip(self):
+        class FakeResult:
+            def __init__(self, ok, text="", error=""):
+                self.ok, self.text, self.error = ok, text, error
+        class FakeAdapter:
+            timeout = 120
+            def __init__(self, clock_state):
+                self.calls = []
+                self.clock_state = clock_state
+            def call(self, tool, arguments):
+                job_id = arguments["params"]["id"]
+                self.calls.append(job_id)
+                self.clock_state[0] += 86
+                return FakeResult(True, text=json.dumps({
+                    "id": job_id, "title": "Job " + job_id,
+                    "description": "Full original description",
+                }))
+        clock_state = [100.0]
+        clock = lambda: clock_state[0]
+        rows = [
+            {"id": "first", "title": "First", "description_snippet": "preview"},
+            {"id": "second", "title": "Second", "description_snippet": "preview"},
+            {"id": "third", "title": "Third", "description_snippet": "preview"},
+        ]
+        with patch("windows_agent.agent.api_request", return_value=[]):
+            adapter = FakeAdapter(clock_state)
+            result = enrich_search_results_with_details(
+                object(), "token", adapter, "org-1", "freelancer",
+                {"results": rows}, time_budget_seconds=85, clock=clock,
+            )
+        self.assertEqual(adapter.calls, ["first"])
+        self.assertEqual(result["results"][0]["description_status"], "full")
+        self.assertEqual(len(result["detail_fetch_errors"]), 2)
+        self.assertEqual([item["job_id"] for item in result["detail_fetch_errors"]],
+                         ["second", "third"])
+        self.assertTrue(all("deadline" in item["reason"] for item in result["detail_fetch_errors"]))
+        self.assertEqual(adapter.timeout, 120)
+
+    def test_detail_deadline_is_applied_to_each_adapter_call_timeout(self):
+        class FakeResult:
+            ok = False
+            text = ""
+            error = "timed out"
+        class FakeAdapter:
+            timeout = 120
+            def __init__(self):
+                self.seen_timeout = None
+            def call(self, tool, arguments):
+                self.seen_timeout = self.timeout
+                return FakeResult()
+        adapter = FakeAdapter()
+        with patch("windows_agent.agent.api_request", return_value=[]):
+            enrich_search_results_with_details(
+                object(), "token", adapter, "org-1", "freelancer",
+                {"results": [{"id": "one", "description_snippet": "preview"}]},
+                time_budget_seconds=12, clock=lambda: 10.0,
+            )
+        self.assertEqual(adapter.seen_timeout, 12)
+        self.assertEqual(adapter.timeout, 120)
+
     def test_one_detail_failure_does_not_stop_remaining_jobs(self):
         class FakeResult:
             def __init__(self, ok, text="", error=""):
