@@ -1467,7 +1467,7 @@ function App() {
           </div>
           <div className="agent-feed-status" aria-live="polite">
             <span className={`feed-status-dot ${agentStatus === "online" ? "online" : "offline"}`}></span>
-            <strong>{agentStatus === "online" ? "متصل عبر Windows Agent" : "Windows Agent غير متصل"}</strong>
+            <strong className={agentStatus === "online" ? "agent-connected" : ""}>{agentStatus === "online" ? "متصل عبر Windows Agent" : "Windows Agent غير متصل"}</strong>
             <span>{agentStatus === "online" ? "الوكيل المحلي متصل وجاهز لاستقبال طلبات البحث." : sourceMessage}</span>
             <span className="last-upwork-sync">آخر تحديث محفوظ: {latestUpworkSync ? formatRelativeArabicDate(latestUpworkSync) : "لا توجد مزامنة محفوظة"}</span>
             <button type='button' className='primary-button' onClick={() => requestOpportunitySearch(filters)} disabled={!session || sourceSearchBusy}>{sourceSearchBusy ? 'جارٍ البحث في Upwork...' : 'ابدأ البحث المباشر الآن'}</button>
