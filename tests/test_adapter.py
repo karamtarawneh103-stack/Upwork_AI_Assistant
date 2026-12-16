@@ -4,6 +4,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from mcp_adapter import CodexMCPAdapter, _communicate_cancellable
 from codex_runtime import resolve_codex_executable
