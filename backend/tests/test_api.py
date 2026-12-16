@@ -792,3 +792,30 @@ class ApiFoundationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ApiCrudOwnershipTests(unittest.TestCase):
+    def setUp(self):
+        self.env_patch = patch.dict(os.environ, {"SUPABASE_URL":"https://upwork-test.supabase.co","SUPABASE_PUBLISHABLE_KEY":"sb_publishable_test_key"})
+        self.env_patch.start()
+        self.client = TestClient(app)
+    def tearDown(self): self.env_patch.stop()
+    def _mock(self, rows):
+        import json
+        response=Mock(status_code=200,content=json.dumps(rows).encode()); response.json.return_value=rows; return response
+    def test_patch_local_opportunity_uses_verified_subject_and_local_source(self):
+        with patch("backend.app.verify_access_token",return_value={"sub":"verified-user","role":"authenticated"}),patch("backend.app.httpx.request",return_value=self._mock([{"id":"local-1"}])) as request:
+            response=self.client.patch("/api/v1/my-opportunities/local-1",headers={"Authorization":"Bearer token"},json={"title":"Updated","user_id":"attacker"})
+        self.assertEqual(response.status_code,200); self.assertEqual(request.call_args.kwargs["params"]["user_id"],"eq.verified-user"); self.assertEqual(request.call_args.kwargs["params"]["source_type"],"eq.user_local")
+    def test_delete_local_opportunity_returns_404_for_foreign_row(self):
+        with patch("backend.app.verify_access_token",return_value={"sub":"verified-user","role":"authenticated"}),patch("backend.app.httpx.request",return_value=self._mock([])) as request:
+            response=self.client.delete("/api/v1/my-opportunities/foreign",headers={"Authorization":"Bearer token"})
+        self.assertEqual(response.status_code,404); self.assertEqual(request.call_args.kwargs["params"]["user_id"],"eq.verified-user")
+    def test_delete_proposal_protects_submitted_and_scopes_owner(self):
+        with patch("backend.app.verify_access_token",return_value={"sub":"verified-user","role":"authenticated"}),patch("backend.app.httpx.request",return_value=self._mock([])) as request:
+            response=self.client.delete("/api/v1/proposals/foreign",headers={"Authorization":"Bearer token"})
+        self.assertEqual(response.status_code,404); self.assertEqual(request.call_args.kwargs["params"]["status"],"not.eq.submitted"); self.assertEqual(request.call_args.kwargs["params"]["user_id"],"eq.verified-user")
+    def test_delete_task_scopes_owner_project_and_task(self):
+        with patch("backend.app.verify_access_token",return_value={"sub":"verified-user","role":"authenticated"}),patch("backend.app.httpx.request",return_value=self._mock([])) as request:
+            response=self.client.delete("/api/v1/projects/p1/tasks/t1",headers={"Authorization":"Bearer token"})
+        self.assertEqual(response.status_code,404); p=request.call_args.kwargs["params"]; self.assertEqual(p["user_id"],"eq.verified-user"); self.assertEqual(p["project_id"],"eq.p1"); self.assertEqual(p["id"],"eq.t1")

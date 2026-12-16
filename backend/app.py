@@ -1001,6 +1001,11 @@ class ProjectCreate(BaseModel):
     description: str = Field(default="", max_length=30000)
 
 
+class ProjectUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    description: str | None = Field(default=None, max_length=30000)
+
+
 class ProjectTaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     description: str = Field(default="", max_length=10000)
@@ -1050,6 +1055,28 @@ def create_project(
         params={"select": "id,title,description,status,created_at"},
         json_body={"user_id": claims["sub"], "title": payload.title.strip(), "description": payload.description},
         prefer="return=representation")
+
+
+@app.patch("/api/v1/projects/{project_id}")
+def update_project(project_id: str, payload: ProjectUpdate, token: str = Depends(_access_token),
+                   claims: dict[str, Any] = Depends(get_current_user)) -> Any:
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one project update is required.")
+    rows = _supabase_rest_request("PATCH", "projects", token, params={"id": f"eq.{project_id}", "user_id": f"eq.{claims['sub']}", "select": "id,title,description,status,updated_at"}, json_body=updates, prefer="return=representation")
+    if not rows:
+        raise HTTPException(status_code=404, detail={"code": "project_not_found", "message": "Project not found for this account."})
+    return rows
+
+
+@app.delete("/api/v1/projects/{project_id}", status_code=204)
+def delete_project(project_id: str, token: str = Depends(_access_token),
+                   claims: dict[str, Any] = Depends(get_current_user)) -> None:
+    owned = _supabase_rest_request("GET", "projects", token, params={"select": "id", "id": f"eq.{project_id}", "user_id": f"eq.{claims['sub']}", "limit": "1"})
+    if not owned:
+        raise HTTPException(status_code=404, detail={"code": "project_not_found", "message": "Project not found for this account."})
+    _supabase_rest_request("DELETE", "project_tasks", token, params={"project_id": f"eq.{project_id}", "user_id": f"eq.{claims['sub']}"}, prefer="return=minimal")
+    _supabase_rest_request("DELETE", "projects", token, params={"id": f"eq.{project_id}", "user_id": f"eq.{claims['sub']}"}, prefer="return=minimal")
 
 
 @app.get("/api/v1/projects/{project_id}/tasks")
@@ -1103,10 +1130,21 @@ def update_project_task(
         raise HTTPException(status_code=409, detail={"code": "human_approval_required", "message": "Use approved=true to confirm task completion explicitly."})
     if not updates:
         raise HTTPException(status_code=422, detail="At least one task update is required.")
-    return _supabase_rest_request("PATCH", "project_tasks", token, params={
+    rows = _supabase_rest_request("PATCH", "project_tasks", token, params={
         "id": f"eq.{task_id}", "project_id": f"eq.{project_id}", "user_id": f"eq.{claims['sub']}",
         "select": "id,project_id,title,description,status,human_approval_required,approved_at,updated_at",
     }, json_body=updates, prefer="return=representation")
+    if not rows:
+        raise HTTPException(status_code=404, detail={"code": "task_not_found", "message": "Task not found for this account and project."})
+    return rows
+
+
+@app.delete("/api/v1/projects/{project_id}/tasks/{task_id}", status_code=204)
+def delete_project_task(project_id: str, task_id: str, token: str = Depends(_access_token),
+                        claims: dict[str, Any] = Depends(get_current_user)) -> None:
+    rows = _supabase_rest_request("DELETE", "project_tasks", token, params={"id": f"eq.{task_id}", "project_id": f"eq.{project_id}", "user_id": f"eq.{claims['sub']}", "select": "id"}, prefer="return=representation")
+    if not rows:
+        raise HTTPException(status_code=404, detail={"code": "task_not_found", "message": "Task not found for this account and project."})
 
 
 @app.get("/api/v1/proposals")
@@ -1155,6 +1193,14 @@ def update_proposal(
         "status": "not.eq.submitted",
         "select": "id,title,cover_letter_en,cover_letter_ar,status,approved_at,updated_at",
     }, json_body=updates, prefer="return=representation")
+
+
+@app.delete("/api/v1/proposals/{proposal_id}", status_code=204)
+def delete_proposal(proposal_id: str, token: str = Depends(_access_token),
+                    claims: dict[str, Any] = Depends(get_current_user)) -> None:
+    rows = _supabase_rest_request("DELETE", "proposals", token, params={"id": f"eq.{proposal_id}", "user_id": f"eq.{claims['sub']}", "status": "not.eq.submitted", "select": "id"}, prefer="return=representation")
+    if not rows:
+        raise HTTPException(status_code=404, detail={"code": "proposal_not_found_or_submitted", "message": "Editable proposal not found for this account."})
 
 
 @app.get("/api/v1/upwork-jobs")
@@ -1246,6 +1292,11 @@ class LocalOpportunityBatch(BaseModel):
     records: list[LocalOpportunityInput] = Field(min_length=1, max_length=50)
 
 
+class LocalOpportunityUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    description: str | None = Field(default=None, max_length=30000)
+
+
 @app.get("/api/v1/my-opportunities")
 def get_my_opportunities(
     page: int = Query(default=1, ge=1),
@@ -1289,6 +1340,35 @@ def import_local_opportunities(
         json_body=records,
         prefer="return=representation",
     )
+
+
+@app.patch("/api/v1/my-opportunities/{opportunity_id}")
+def update_local_opportunity(opportunity_id: str, payload: LocalOpportunityUpdate,
+                             token: str = Depends(_access_token),
+                             claims: dict[str, Any] = Depends(get_current_user)) -> Any:
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one opportunity update is required.")
+    rows = _supabase_rest_request("PATCH", "opportunities", token, params={"id": f"eq.{opportunity_id}", "user_id": f"eq.{claims['sub']}", "source_type": "eq.user_local", "select": "id,title,description,source_type,updated_at"}, json_body=updates, prefer="return=representation")
+    if not rows:
+        raise HTTPException(status_code=404, detail={"code": "local_opportunity_not_found", "message": "User-entered opportunity not found."})
+    return rows
+
+
+@app.delete("/api/v1/my-opportunities/{opportunity_id}", status_code=204)
+def delete_local_opportunity(opportunity_id: str, token: str = Depends(_access_token),
+                             claims: dict[str, Any] = Depends(get_current_user)) -> None:
+    rows = _supabase_rest_request("DELETE", "opportunities", token, params={"id": f"eq.{opportunity_id}", "user_id": f"eq.{claims['sub']}", "source_type": "eq.user_local", "select": "id"}, prefer="return=representation")
+    if not rows:
+        raise HTTPException(status_code=404, detail={"code": "local_opportunity_not_found", "message": "User-entered opportunity not found."})
+
+
+@app.delete("/api/v1/upwork-jobs/{upwork_job_id}", status_code=204)
+def delete_saved_upwork_job(upwork_job_id: str, token: str = Depends(_access_token),
+                            claims: dict[str, Any] = Depends(get_current_user)) -> None:
+    rows = _supabase_rest_request("DELETE", "upwork_jobs", token, params={"upwork_job_id": f"eq.{upwork_job_id}", "user_id": f"eq.{claims['sub']}", "select": "upwork_job_id"}, prefer="return=representation")
+    if not rows:
+        raise HTTPException(status_code=404, detail={"code": "upwork_job_not_found", "message": "Saved Upwork job not found for this account."})
 
 
 @app.get("/api/v1/opportunities")

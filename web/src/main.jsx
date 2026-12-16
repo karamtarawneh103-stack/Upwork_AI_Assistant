@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createClient } from "@supabase/supabase-js";
 import "./styles.css";
 import { getJobDescription, mergeJobPayload } from "./job-data.js";
+import { appendToast, createToast } from "./ui-state.js";
 
 const initialFilters = {
   q: "", payment_type: "", experience_level: "", min_budget: "",
@@ -65,6 +66,13 @@ function getStableJobId(item) {
 function App() {
   const [health, setHealth] = useState("checking");
   const [activePage, setActivePage] = useState("opportunities");
+  const [toasts, setToasts] = useState([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [browserNotifications, setBrowserNotifications] = useState(() => localStorage.getItem("upwork-ai.browser-notifications") === "true");
+  const [agentStatus, setAgentStatus] = useState("checking");
+  const [agentLastSeen, setAgentLastSeen] = useState(null);
+  const [projectEditingId, setProjectEditingId] = useState(null);
+  const [localOpportunityEditingId, setLocalOpportunityEditingId] = useState(null);
   const [opportunitySourceConnected, setOpportunitySourceConnected] = useState(false);
   const [filters, setFilters] = useState(initialFilters);
   const [savedSearches, setSavedSearches] = useState(() => supabase ? [] : readLocalSearches());
@@ -149,6 +157,38 @@ function App() {
         setSourceMessage("تعذر الاتصال بالخادم. تحقق من تشغيل خدمة API.");
       });
   }, []);
+
+  function pushToast(level, message) {
+    const id = globalThis.crypto?.randomUUID?.() || (Date.now() + "-" + Math.random());
+    const entry = createToast(level, message, id);
+    setToasts((current) => appendToast(current, entry, 6));
+    if (browserNotifications && "Notification" in window && Notification.permission === "granted") {
+      try { new Notification("Upwork AI Assistant", { body: entry.message }); } catch { /* optional */ }
+    }
+  }
+  async function enableBrowserNotifications() {
+    if (!("Notification" in window)) { pushToast("warning", "هذا المتصفح لا يدعم إشعارات سطح المكتب."); return; }
+    const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+    const enabled = permission === "granted";
+    setBrowserNotifications(enabled); localStorage.setItem("upwork-ai.browser-notifications", String(enabled));
+    pushToast(enabled ? "success" : "warning", enabled ? "تم تفعيل إشعارات المتصفح." : "لم يمنح المتصفح إذن الإشعارات.");
+  }
+  useEffect(() => {
+    if (!session?.access_token) { setAgentStatus("offline"); setAgentLastSeen(null); return undefined; }
+    let active = true;
+    const refresh = async () => {
+      try {
+        const devices = await apiRequest("/api/v1/agent-devices");
+        if (!active) return;
+        const now = Date.now();
+        const live = (Array.isArray(devices) ? devices : []).filter((d) => !d.revoked_at && d.last_seen_at && now - new Date(d.last_seen_at).getTime() < 120000);
+        live.sort((a, b) => new Date(b.last_seen_at) - new Date(a.last_seen_at));
+        setAgentStatus(live.length ? "online" : "offline"); setAgentLastSeen(live[0]?.last_seen_at || null);
+      } catch { if (active) setAgentStatus("unknown"); }
+    };
+    refresh(); const timer = window.setInterval(refresh, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [session?.access_token]);
 
   useEffect(() => {
     if (!supabase) return undefined;
@@ -235,8 +275,21 @@ function App() {
   }
 
   async function fetchFullJobDetails(item) {
-    if (!item?.upwork_job_id) return;
-    setWorkspaceMessage("جلب التفاصيل الكاملة من Upwork غير متاح حالياً: لم يُعتمد بعد اتصال سحابي رسمي للتطبيق. لم نستخدم مقتطفاً بديلاً أو بيانات تخمينية.");
+    if (!item?.upwork_job_id) { pushToast("warning", "لا يتوفر معرّف Upwork أصلي لهذه الوظيفة."); return; }
+    setWorkspaceMessage("جارٍ إرسال طلب جلب التفاصيل إلى Windows Agent المحلي...");
+    try {
+      const devices = await apiRequest("/api/v1/agent-devices");
+      const now = Date.now();
+      const device = (Array.isArray(devices) ? devices : []).filter((d) => !d.revoked_at && d.id && d.last_seen_at && now - new Date(d.last_seen_at).getTime() < 120000).sort((a, b) => new Date(b.last_seen_at) - new Date(a.last_seen_at))[0];
+      if (!device) throw new Error("Windows Agent غير متصل. شغّل الوكيل المحلي ثم أعد المحاولة.");
+      const queued = await apiRequest("/api/v1/agent-jobs/details", { method: "POST", body: JSON.stringify({ device_id: device.id, job_id: String(item.upwork_job_id) }) });
+      const job = Array.isArray(queued) ? queued[0] : queued;
+      if (!job?.id) throw new Error("لم يُرجع الخادم معرّف طلب التفاصيل.");
+      const completed = await waitForAgentJob(job.id, 150000);
+      await loadUpworkJobs();
+      pushToast("success", "اكتمل جلب التفاصيل عبر Windows Agent وتم تحديث السجل.");
+      setWorkspaceMessage(completed.database_sync?.sync_warning || "اكتمل جلب تفاصيل الوظيفة.");
+    } catch (error) { pushToast("error", error.message); setWorkspaceMessage("تعذر جلب التفاصيل: " + error.message); }
   }
 
   async function loadWorkspace() {
@@ -412,15 +465,28 @@ function App() {
   async function createProject(event) {
     event.preventDefault();
     try {
-      await apiRequest("/api/v1/projects", {
-        method: "POST",
-        body: JSON.stringify({ title: projectTitle, description: projectDescription })
-      });
-      setProjectTitle("");
-      setProjectDescription("");
-      setWorkspaceMessage("تم إنشاء المشروع.");
+      const editing = !!projectEditingId;
+      await apiRequest(editing ? "/api/v1/projects/" + projectEditingId : "/api/v1/projects", { method: editing ? "PATCH" : "POST", body: JSON.stringify({ title: projectTitle, description: projectDescription }) });
+      setProjectTitle(""); setProjectDescription(""); setProjectEditingId(null);
+      setWorkspaceMessage(editing ? "تم تحديث المشروع." : "تم إنشاء المشروع."); pushToast("success", editing ? "تم تحديث المشروع." : "تم إنشاء المشروع.");
       await loadWorkspace();
-    } catch (error) { setWorkspaceMessage(error.message); }
+    } catch (error) { setWorkspaceMessage(error.message); pushToast("error", error.message); }
+  }
+  function editProject(project) { setProjectEditingId(project.id); setProjectTitle(project.title || ""); setProjectDescription(project.description || ""); setActivePage("projects"); }
+  async function deleteProject(project) {
+    if (!window.confirm("حذف المشروع وجميع مهامه؟")) return;
+    try { await apiRequest("/api/v1/projects/" + project.id, { method: "DELETE" }); await loadWorkspace(); pushToast("success", "تم حذف المشروع ومهامه."); }
+    catch (error) { pushToast("error", error.message); }
+  }
+  async function editTask(task) {
+    const title = window.prompt("عنوان المهمة", task.title || ""); if (title === null || !title.trim()) return;
+    try { await apiRequest("/api/v1/projects/" + task.project_id + "/tasks/" + task.id, { method: "PATCH", body: JSON.stringify({ title: title.trim() }) }); await loadWorkspace(); pushToast("success", "تم تحديث المهمة."); }
+    catch (error) { pushToast("error", error.message); }
+  }
+  async function deleteTask(projectId, taskId) {
+    if (!window.confirm("هل تريد حذف هذه المهمة نهائياً؟")) return;
+    try { await apiRequest("/api/v1/projects/" + projectId + "/tasks/" + taskId, { method: "DELETE" }); await loadWorkspace(); pushToast("success", "تم حذف المهمة."); }
+    catch (error) { pushToast("error", error.message); }
   }
 
   async function createTask(event, projectId) {
@@ -599,19 +665,26 @@ function App() {
   async function addLocalOpportunity(event) {
     event.preventDefault();
     try {
-      await apiRequest("/api/v1/my-opportunities/import", {
-        method: "POST",
-        body: JSON.stringify({ records: [{
-          title: localOpportunityTitle,
-          description: localOpportunityDescription,
-          original_payload: { entered_via: "web_form", source_note: "User-entered content; not verified as live Upwork data." }
-        }] })
-      });
-      setLocalOpportunityTitle("");
-      setLocalOpportunityDescription("");
-      setWorkspaceMessage("حُفظت الفرصة كبيانات محلية أدخلها المستخدم، وليست مصنفة كبيانات حية.");
+      const editing = !!localOpportunityEditingId;
+      if (editing) await apiRequest("/api/v1/my-opportunities/" + localOpportunityEditingId, { method: "PATCH", body: JSON.stringify({ title: localOpportunityTitle, description: localOpportunityDescription }) });
+      else await apiRequest("/api/v1/my-opportunities/import", { method: "POST", body: JSON.stringify({ records: [{ title: localOpportunityTitle, description: localOpportunityDescription, original_payload: { entered_via: "web_form", source_note: "User-entered content; not verified as live Upwork data." } }] }) });
+      setLocalOpportunityTitle(""); setLocalOpportunityDescription(""); setLocalOpportunityEditingId(null);
+      setWorkspaceMessage(editing ? "تم تحديث الفرصة المحلية." : "حُفظت الفرصة كبيانات محلية أدخلها المستخدم، وليست بيانات حية."); pushToast("success", editing ? "تم تحديث الفرصة المحلية." : "تم حفظ الفرصة المحلية.");
       await loadWorkspace();
-    } catch (error) { setWorkspaceMessage(error.message); }
+    } catch (error) { setWorkspaceMessage(error.message); pushToast("error", error.message); }
+  }
+  function editLocalOpportunity(item) { setLocalOpportunityEditingId(item.id); setLocalOpportunityTitle(item.title || ""); setLocalOpportunityDescription(item.description || ""); setActivePage("local"); }
+  async function deleteLocalOpportunity(item) {
+    if (!window.confirm("هل تريد حذف هذه الفرصة المحلية؟")) return;
+    try { await apiRequest("/api/v1/my-opportunities/" + item.id, { method: "DELETE" }); await loadWorkspace(); pushToast("success", "تم حذف الفرصة المحلية."); }
+    catch (error) { pushToast("error", error.message); }
+  }
+  async function useOpportunityForProposal(item) {
+    if (!item?.title || !item?.description?.trim()) { pushToast("warning", "أدخل عنواناً ووصفاً قبل إعداد العرض."); return; }
+    setProposalEditingId(null); setProposalUpworkJobId(null); setProposalTitle(item.title);
+    setProposalDescription(item.description); setProposalEnglish(""); setProposalArabic("");
+    setProposalEditorOpen(true); setActivePage("proposals");
+    setWorkspaceMessage("أُدرجت الفرصة اليدوية في محرر العرض. يمكنك كتابة المسودة وحفظها؛ توليد AI يتطلب وظيفة Upwork محفوظة بوصفها الأصلي.");
   }
 
   async function analyzeLocalOpportunity(item) {
@@ -1059,6 +1132,7 @@ function App() {
         <header className="topbar">
           <div><span className="eyebrow">مساحة العمل</span><h1>{({
             opportunities: "بحث Upwork المباشر والوظائف",
+            tasks: "مركز المهام",
             saved: "الوظائف المهتم بها",
             filters: "معايير البحث المتقدم",
             profile: "ملفك المهني",
@@ -1068,9 +1142,16 @@ function App() {
             local: "الفرص المدخلة يدوياً"
           })[activePage]}</h1></div>
           <div className="topbar-actions">
+            <span className={"agent-status-pill " + agentStatus} title={agentLastSeen ? "آخر نبض: " + new Date(agentLastSeen).toLocaleString() : "حالة Windows Agent"}><i /> Windows Agent: {agentStatus === "online" ? "متصل" : agentStatus === "offline" ? "غير متصل" : agentStatus === "checking" ? "جارٍ الفحص" : "غير معروف"}</span>
+            <button type="button" className="notification-bell" onClick={() => setNotificationsOpen((v) => !v)} aria-label="الإشعارات">♢<span>{toasts.length}</span></button>
+            <button type="button" className="notification-permission" onClick={enableBrowserNotifications}>{browserNotifications ? "إشعارات المتصفح مفعّلة" : "تفعيل إشعارات المتصفح"}</button>
             <button type="button" className="gemini-icon-button" onClick={testGeminiProvider} disabled={!session?.access_token || geminiTestBusy} title={geminiTestBusy ? "جارٍ اختبار Gemini" : "اختبار Gemini"} aria-label="اختبار Gemini">✦</button>
           </div>
+          {notificationsOpen && <div className="notification-popover" role="region" aria-label="سجل الإشعارات"><header><strong>الإشعارات</strong><button type="button" onClick={() => setToasts([])}>مسح الكل</button></header>
+            {toasts.length ? toasts.map((t) => <div className={"notification-item " + t.level} key={t.id}><span>{t.message}</span><button type="button" onClick={() => setToasts((v) => v.filter((x) => x.id !== t.id))}>×</button></div>) : <p>لا توجد إشعارات جديدة.</p>}
+          </div>}
         </header>
+        {toasts.length > 0 && <aside className="toast-stack" aria-live="polite">{toasts.map((t) => <div className={"toast-item " + t.level} key={t.id}><b>{t.level === "success" ? "نجاح" : t.level === "warning" ? "تنبيه" : t.level === "error" ? "خطأ" : "معلومة"}</b><span>{t.message}</span><button type="button" onClick={() => setToasts((v) => v.filter((x) => x.id !== t.id))}>×</button></div>)}</aside>}
 
         {workspaceMessage && activePage !== "proposals" && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
         {geminiTestMessage && <p className="status-card global-status" role="status">{geminiTestMessage}</p>}
@@ -1296,7 +1377,8 @@ function App() {
                     {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
                     {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
                     <div className="form-actions live-job-actions">
-                      <button type="button" className="primary-button job-primary-action" onClick={() => { prepareLiveJobProposal(item); analyzeOpportunity(item, actionKey); }} disabled={!session || !decisionId || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل وإعداد عرض"}</button>
+                      <button type="button" className="primary-button job-primary-action" onClick={() => analyzeOpportunity(item, actionKey)} disabled={!session || !decisionId || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل الفرصة"}</button>
+                <button type="button" className="secondary-button job-primary-action" onClick={() => prepareLiveJobProposal(item)} disabled={!session || !decisionId}>إعداد العرض</button>
                       <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "interested" })} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم" : "مهتم"}</button>
                       <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "ignored" })} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
                       <button type="button" className={decision === "applied" ? "decision-button selected" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "applied" })} disabled={!session || !decisionId}>{decision === "applied" ? "✓ سُجّل التقديم" : "تسجيل: تم التقديم"}</button>
@@ -1343,13 +1425,16 @@ function App() {
           <form className="auth-form" onSubmit={addLocalOpportunity}>
             <input value={localOpportunityTitle} onChange={(e) => setLocalOpportunityTitle(e.target.value)} placeholder="عنوان الوظيفة" required />
             <textarea rows="5" value={localOpportunityDescription} onChange={(e) => setLocalOpportunityDescription(e.target.value)} placeholder="الوصف الأصلي للوظيفة" required />
-            <button className="secondary-button" type="submit" disabled={!session}>حفظ الفرصة في حسابي</button>
+            <button className="secondary-button" type="submit" disabled={!session}>{localOpportunityEditingId ? "حفظ تعديل الفرصة" : "حفظ الفرصة في حسابي"}</button>
+            {localOpportunityEditingId && <button type="button" className="text-button" onClick={() => { setLocalOpportunityEditingId(null); setLocalOpportunityTitle(""); setLocalOpportunityDescription(""); }}>إلغاء التعديل</button>}
           </form>
           <div className="saved-list">{localOpportunities.map((item) => <article className="saved-item" key={item.id}>
             <div><strong>{item.title}</strong><small>المصدر: إدخال محلي من المستخدم</small><p>{item.description}</p>
               <div className="form-actions">
                 <button type="button" className="secondary-button" onClick={() => analyzeLocalOpportunity(item)} disabled={!session}>تحليل بمساعدة AI</button>
                 <button type="button" className="text-button" onClick={() => useOpportunityForProposal(item)}>إعداد عرض لهذه الفرصة</button>
+                <button type="button" className="text-button" onClick={() => editLocalOpportunity(item)}>تعديل</button>
+                <button type="button" className="saved-delete" onClick={() => deleteLocalOpportunity(item)}>حذف</button>
               </div>
               {opportunityAnalysis[item.id] && <div className="status-card"><p>{opportunityAnalysis[item.id]}</p></div>}
             </div>
@@ -1394,11 +1479,13 @@ function App() {
           <form className="save-search-form" onSubmit={createProject}>
             <input value={projectTitle} onChange={(e) => setProjectTitle(e.target.value)} placeholder="عنوان المشروع" required />
             <input value={projectDescription} onChange={(e) => setProjectDescription(e.target.value)} placeholder="وصف مختصر (اختياري)" />
-            <button className="secondary-button" type="submit" disabled={!session}>إنشاء مشروع</button>
+            <button className="secondary-button" type="submit" disabled={!session}>{projectEditingId ? "حفظ تعديل المشروع" : "إنشاء مشروع"}</button>
+            {projectEditingId && <button type="button" className="text-button" onClick={() => { setProjectEditingId(null); setProjectTitle(""); setProjectDescription(""); }}>إلغاء التعديل</button>}
           </form>
           {projects.length === 0 ? <p className="empty-saved">لا توجد مشاريع محفوظة في حسابك.</p> :
             <div className="saved-list">{projects.map((project) => <article className="saved-item" key={project.id}>
               <div><strong>{project.title}</strong><p>{project.description}</p><small>الحالة: {project.status}</small>
+                <div className="form-actions"><button type="button" className="text-button" onClick={() => editProject(project)}>تعديل المشروع</button><button type="button" className="saved-delete" onClick={() => deleteProject(project)}>حذف المشروع</button></div>
                 {(projectTasks[project.id] || []).map((task) => <div className="saved-item" key={task.id}>
                   <span>{task.title} — {task.status}</span>
                   {task.status !== "done" && <button className="saved-delete" type="button" onClick={() => approveTask(project.id, task.id)}>اعتماد الإكمال</button>}
