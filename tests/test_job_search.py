@@ -115,5 +115,3 @@ class CanonicalJobNormalizerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-[Shellway operation op_mxp9rs4h21fe9e3f: completed · sha256 bf8ff7b67ad629eb… · WebSocket]
