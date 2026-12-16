@@ -927,41 +927,39 @@ function App() {
 
   async function saveSearch() {
     const name = savedSearchName.trim();
-    if (!name) {
-      setSourceMessage("اكتب اسماً لعملية البحث قبل حفظها.");
-      return;
-    }
-    if (supabase && !session?.user) {
-      setSourceMessage("سجّل الدخول أولاً لحفظ عمليات البحث في حسابك.");
-      return;
-    }
-    if (supabase) {
-      const { data, error } = await supabase.from("saved_searches")
-        .insert({ user_id: session.user.id, name, filters: { ...filters } })
-        .select("id,name,filters,created_at").single();
-      if (error) {
-        setSourceMessage("تعذر حفظ البحث في الحساب: " + error.message);
+    if (!name) { setSourceMessage("اكتب اسماً لعملية البحث قبل الحفظ."); return; }
+    if (supabase && !session?.user) { setSourceMessage("سجّل الدخول أولاً لحفظ عمليات البحث في حسابك."); return; }
+    try {
+      if (savedSearchEditingId) {
+        const updated = { name, filters: { ...filters } };
+        if (supabase) await apiRequest("/api/v1/saved-searches/" + encodeURIComponent(savedSearchEditingId), {
+          method: "PATCH", body: JSON.stringify(updated)
+        });
+        const next = savedSearches.map((item) => item.id === savedSearchEditingId ? { ...item, ...updated } : item);
+        setSavedSearches(next);
+        if (!supabase) localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
+        setSavedSearchEditingId(null); setSavedSearchName("");
+        setSourceMessage("تم تحديث اسم ومعايير عملية البحث."); pushToast("success", "تم تحديث البحث المحفوظ.");
         return;
       }
-      setSavedSearches((current) => [{
-        id: data.id, name: data.name, filters: data.filters, savedAt: data.created_at
-      }, ...current]);
-      setSavedSearchName("");
-      setSourceMessage("حُفظت عملية البحث في حسابك السحابي.");
-      return;
-    }
-    const next = [...savedSearches, {
-      id: globalThis.crypto?.randomUUID?.() || String(Date.now()),
-      name, filters: { ...filters }, savedAt: new Date().toISOString()
-    }];
-    setSavedSearches(next);
-    try {
-      localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
-      setSavedSearchName("");
-      setSourceMessage("حُفظت معايير البحث محلياً في هذا المتصفح. إعداد Supabase غير مكتمل.");
-    } catch {
-      setSourceMessage("تعذر حفظ عمليات البحث في هذا المتصفح.");
-    }
+      if (supabase) {
+        const { data, error } = await supabase.from("saved_searches")
+          .insert({ user_id: session.user.id, name, filters: { ...filters } })
+          .select("id,name,filters,created_at").single();
+        if (error) throw error;
+        setSavedSearches((current) => [{ id: data.id, name: data.name, filters: data.filters, savedAt: data.created_at }, ...current]);
+        setSavedSearchName(""); setSourceMessage("حُفظت عملية البحث في حسابك السحابي."); return;
+      }
+      const next = [...savedSearches, { id: globalThis.crypto?.randomUUID?.() || String(Date.now()), name, filters: { ...filters }, savedAt: new Date().toISOString() }];
+      setSavedSearches(next); localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
+      setSavedSearchName(""); setSourceMessage("حُفظت معايير البحث محلياً في هذا المتصفح.");
+    } catch (error) { setSourceMessage("تعذر حفظ عملية البحث: " + error.message); }
+  }
+
+  function editSavedSearch(item) {
+    setSavedSearchEditingId(item.id); setSavedSearchName(item.name);
+    setFilters({ ...initialFilters, ...(item.filters || {}) }); setActivePage("filters");
+    setSourceMessage("عدّل الاسم أو المعايير ثم اضغط تحديث البحث المحفوظ.");
   }
 
   function loadSearch(item) {
@@ -970,6 +968,7 @@ function App() {
   }
 
   async function deleteSearch(id) {
+    if (!window.confirm("هل تريد حذف عملية البحث المحفوظة؟")) return;
     if (supabase) {
       if (!session?.user) return;
       const { error } = await supabase.from("saved_searches")
@@ -979,11 +978,13 @@ function App() {
         return;
       }
       setSavedSearches((current) => current.filter((item) => item.id !== id));
+      pushToast("success", "تم حذف عملية البحث.");
       return;
     }
     const next = savedSearches.filter((item) => item.id !== id);
     setSavedSearches(next);
     localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
+    pushToast("success", "تم حذف عملية البحث المحلية.");
   }
 
   async function search(event, searchFilters = filters) {
@@ -1285,12 +1286,14 @@ function App() {
           <div className="saved-header"><div><h3>عمليات البحث المحفوظة</h3><p>{supabase ? session?.user ? "تُحفظ في حسابك السحابي وتخضع لعزل بيانات المستخدم." : "سجّل الدخول لحفظ عمليات البحث في حسابك." : "تُحفظ محلياً في هذا المتصفح فقط حتى إعداد Supabase."}</p></div></div>
           <div className="save-search-form">
             <input aria-label="اسم عملية البحث" value={savedSearchName} onChange={(e) => setSavedSearchName(e.target.value)} placeholder="اسم لعملية البحث الحالية" />
-            <button type="button" className="secondary-button" onClick={saveSearch}>حفظ المعايير الحالية</button>
+            <button type="button" className="secondary-button" onClick={saveSearch}>{savedSearchEditingId ? "تحديث البحث المحفوظ" : "حفظ المعايير الحالية"}</button>
+            {savedSearchEditingId && <button type="button" className="text-button" onClick={() => { setSavedSearchEditingId(null); setSavedSearchName(""); }}>إلغاء التعديل</button>}
           </div>
           {savedSearches.length === 0 ? <p className="empty-saved">لا توجد عمليات بحث محفوظة.</p> :
             <div className="saved-list">{savedSearches.map((item) => <div className="saved-item saved-search-row" key={item.id}>
               <button type="button" className="saved-load" onClick={() => loadSearch(item)}>{item.name}</button>
               <button type="button" className="saved-search-run" onClick={() => executeSavedSearch(item)} disabled={!session || sourceSearchBusy}>{sourceSearchBusy ? "جارٍ التنفيذ..." : "▶ تنفيذ البحث"}</button>
+              <button type="button" className="text-button" onClick={() => editSavedSearch(item)}>تعديل</button>
               <button type="button" className="saved-delete" aria-label={`حذف ${item.name}`} onClick={() => deleteSearch(item.id)}>حذف</button>
             </div>)}</div>}
         </section>
