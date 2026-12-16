@@ -819,3 +819,72 @@ class ApiCrudOwnershipTests(unittest.TestCase):
         with patch("backend.app.verify_access_token",return_value={"sub":"verified-user","role":"authenticated"}),patch("backend.app.httpx.request",return_value=self._mock([])) as request:
             response=self.client.delete("/api/v1/projects/p1/tasks/t1",headers={"Authorization":"Bearer token"})
         self.assertEqual(response.status_code,404); p=request.call_args.kwargs["params"]; self.assertEqual(p["user_id"],"eq.verified-user"); self.assertEqual(p["project_id"],"eq.p1"); self.assertEqual(p["id"],"eq.t1")
+
+
+class ExtendedCrudOwnershipTests(unittest.TestCase):
+    def setUp(self):
+        self.env_patch = patch.dict(os.environ, {
+            "SUPABASE_URL": "https://upwork-test.supabase.co",
+            "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test_key",
+        })
+        self.env_patch.start()
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        self.env_patch.stop()
+
+    def _mock(self, rows):
+        import json
+        response = Mock(status_code=200, content=json.dumps(rows).encode())
+        response.json.return_value = rows
+        return response
+
+    def _auth(self):
+        return patch("backend.app.verify_access_token", return_value={"sub": "verified-user", "role": "authenticated"})
+
+    def test_patch_saved_search_scopes_verified_user(self):
+        with self._auth(), patch("backend.app.httpx.request", return_value=self._mock([{"id":"s1"}])) as request:
+            response = self.client.patch("/api/v1/saved-searches/s1", headers={"Authorization":"Bearer token"},
+                json={"name":"Updated","filters":{"q":"python"},"user_id":"attacker"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
+        self.assertEqual(request.call_args.kwargs["json"], {"name":"Updated","filters":{"q":"python"}})
+
+    def test_patch_client_scopes_verified_user(self):
+        with self._auth(), patch("backend.app.httpx.request", return_value=self._mock([{"id":"c1"}])) as request:
+            response = self.client.patch("/api/v1/clients/c1", headers={"Authorization":"Bearer token"},
+                json={"display_name":"Updated","user_id":"attacker"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
+        self.assertNotIn("user_id", request.call_args.kwargs["json"])
+
+    def test_delete_client_scopes_verified_user_and_returns_404_for_foreign(self):
+        with self._auth(), patch("backend.app.httpx.request", return_value=self._mock([])) as request:
+            response = self.client.delete("/api/v1/clients/c2", headers={"Authorization":"Bearer token"})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(request.call_args.kwargs["params"]["user_id"], "eq.verified-user")
+
+    def test_patch_client_message_checks_client_and_message_ownership(self):
+        owned = self._mock([{"id":"c1"}])
+        updated = self._mock([{"id":"m1","body_original":"Edited"}])
+        with self._auth(), patch("backend.app.httpx.request", side_effect=[owned, updated]) as request:
+            response = self.client.patch("/api/v1/clients/c1/messages/m1",
+                headers={"Authorization":"Bearer token"}, json={"body_original":"Edited","user_id":"attacker"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.call_args_list[0].kwargs["params"]["user_id"], "eq.verified-user")
+        params = request.call_args_list[1].kwargs["params"]
+        self.assertEqual(params["user_id"], "eq.verified-user")
+        self.assertEqual(params["client_id"], "eq.c1")
+        self.assertEqual(params["id"], "eq.m1")
+        self.assertNotIn("user_id", request.call_args_list[1].kwargs["json"])
+
+    def test_delete_client_message_scopes_client_message_and_owner(self):
+        owned = self._mock([{"id":"c1"}])
+        deleted = self._mock([{"id":"m1"}])
+        with self._auth(), patch("backend.app.httpx.request", side_effect=[owned, deleted]) as request:
+            response = self.client.delete("/api/v1/clients/c1/messages/m1", headers={"Authorization":"Bearer token"})
+        self.assertEqual(response.status_code, 204)
+        params = request.call_args_list[1].kwargs["params"]
+        self.assertEqual(params["user_id"], "eq.verified-user")
+        self.assertEqual(params["client_id"], "eq.c1")
+        self.assertEqual(params["id"], "eq.m1")
