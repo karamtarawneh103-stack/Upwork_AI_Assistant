@@ -103,9 +103,13 @@ class AdapterSafetyTests(unittest.TestCase):
 
     def _run_adapter_with_jsonl(self, events, stderr_text="", sleep_after=20):
         lines = "\n".join(json.dumps(event) for event in events)
+        if len(stderr_text) > 100_000 and stderr_text and len(set(stderr_text)) == 1:
+            stderr_write = f"sys.stderr.write({stderr_text[0]!r} * {len(stderr_text)}); sys.stderr.flush()"
+        else:
+            stderr_write = f"sys.stderr.write({stderr_text!r}); sys.stderr.flush()"
         script = (
             "import sys,time\n"
-            f"sys.stderr.write({stderr_text!r}); sys.stderr.flush()\n"
+            f"{stderr_write}\n"
             f"sys.stdout.write({lines!r} + '\\n'); sys.stdout.flush()\n"
             f"time.sleep({sleep_after})\n"
         )
