@@ -145,6 +145,7 @@ input[type="checkbox"] { width: auto; accent-color: var(--accent); }
 .feed-status-dot { width: 9px; height: 9px; display: inline-block; border-radius: 50%; background: #ef4444; }
 .feed-status-dot.online { background: #10b981; box-shadow: 0 0 10px #10b98188; }
 .agent-feed-status strong { color: var(--heading); }
+.agent-feed-status strong.agent-connected { color: var(--success); }
 .agent-feed-status > span:not(.feed-status-dot) { color: var(--muted); font-size: 11px; }
 .agent-job-card { overflow: hidden; border-radius: 12px; }
 .agent-job-summary { cursor: pointer; padding: 15px; color: var(--heading); }
