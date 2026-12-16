@@ -1549,12 +1549,12 @@ function App() {
                         {budget && <span className="job-budget" dir="ltr" style={{unicodeBidi:"isolate"}}>{budget}</span>}
                         {experience && <span>{formatExperienceLabel(experience)}</span>}
                         {duration && <span>{displayJobValue(duration)}</span>}
-                        {engagement && <span>{displayJobValue(engagement)}</span>}
+                        {engagement && <span>{formatExperienceLabel(engagement)}</span>}
                         {proposals && <span>{proposals}</span>}
                         {hasPaymentStatus && <span className={isVerified ? "verified-client" : ""}>{isVerified ? "✓ الدفع موثّق" : "الدفع غير موثّق"}</span>}
                         {clientRating && <span>{clientRating}</span>}
                         {client.country && <span>{displayJobValue(client.country)}</span>}
-                        <span title={postedDate.local || undefined}>{postedDate.relative}</span>
+                        <span>{postedDate.relative}{postedDate.local && postedDate.local !== postedDate.relative ? ` · ${postedDate.local}` : ""}</span>
                         {decision === "interested" && <span className="agent-job-decision-chip interested">مهتم بها</span>}
                         {decision === "ignored" && <span className="agent-job-decision-chip ignored">متجاهلة</span>}
                       </span>
@@ -1567,7 +1567,7 @@ function App() {
                     <div className="agent-job-meta">
                       {experience && <span>الخبرة: {formatExperienceLabel(experience)}</span>}
                       {item.duration && <span>المدة: {displayJobValue(item.duration)}</span>}
-                      {item.engagement && <span>الالتزام: {displayJobValue(item.engagement)}</span>}
+                      {item.engagement && <span>الالتزام: {formatExperienceLabel(item.engagement)}</span>}
                       {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
                     </div>
                     {description && <section className="agent-job-description"><h4>وصف الوظيفة الأصلي</h4><p dir="auto">{description}</p></section>}
