@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "node --test src/job-data.test.js src/ui-state.test.js && vite build",
+    "build": "node --test src/job-data.test.js src/ui-state.test.js src/upwork-publication-date.test.js && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --test src/job-data.test.js"
+    "test": "node --test src/job-data.test.js src/upwork-publication-date.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

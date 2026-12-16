@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import "./styles.css";
 import { getJobDescription, mergeJobPayload } from "./job-data.js";
 import { appendToast, createToast } from "./ui-state.js";
+import { formatUpworkPublishedAt, getUpworkPublishedAt } from "./upwork-publication-date.js";
 
 const initialFilters = {
   q: "", payment_type: "", experience_level: "", min_budget: "",
@@ -1253,15 +1254,15 @@ function App() {
         <nav aria-label="التنقل الرئيسي">
           <div className="nav-group"><span className="nav-group-title">الفرص والبحث</span>
             <button type="button" className={activePage === "opportunities" ? "active" : ""} onClick={() => setActivePage("opportunities")}>⌕ <span>بحث Upwork المباشر</span></button>
-            <button type="button" className={activePage === "saved" ? "active" : ""} onClick={() => setActivePage("saved")}>★ <span>الوظائف المهتم بها</span><span className="nav-count">{savedOpportunities.length}</span></button>
-            <button type="button" className={activePage === "filters" ? "active" : ""} onClick={() => setActivePage("filters")}>☷ <span>معايير البحث</span><span className="nav-count">{savedSearches.length}</span></button>
-            <button type="button" className={activePage === "local" ? "active" : ""} onClick={() => setActivePage("local")}>＋ <span>فرص مدخلة يدوياً</span><span className="nav-count">{localOpportunities.length}</span></button>
+            <button type="button" className={activePage === "saved" ? "active" : ""} onClick={() => setActivePage("saved")}>★ <span>الوظائف المهتم بها</span><span className={`nav-count${savedOpportunities.length > 0 ? " has-count" : ""}`}>{savedOpportunities.length}</span></button>
+            <button type="button" className={activePage === "filters" ? "active" : ""} onClick={() => setActivePage("filters")}>☷ <span>معايير البحث</span><span className={`nav-count${savedSearches.length > 0 ? " has-count" : ""}`}>{savedSearches.length}</span></button>
+            <button type="button" className={activePage === "local" ? "active" : ""} onClick={() => setActivePage("local")}>＋ <span>فرص مدخلة يدوياً</span><span className={`nav-count${localOpportunities.length > 0 ? " has-count" : ""}`}>{localOpportunities.length}</span></button>
           </div>
           <div className="nav-group"><span className="nav-group-title">التنفيذ والمتابعة</span>
-            <button type="button" className={activePage === "proposals" ? "active" : ""} onClick={() => setActivePage("proposals")}>↗ <span>عروض التقديم</span><span className="nav-count">{proposals.length}</span></button>
-            <button type="button" className={activePage === "projects" ? "active" : ""} onClick={() => setActivePage("projects")}>▤ <span>المشاريع</span><span className="nav-count">{projects.length}</span></button>
-            <button type="button" className={activePage === "tasks" ? "active" : ""} onClick={() => setActivePage("tasks")}>✓ <span>مركز المهام</span><span className="nav-count">{projects.reduce((n,p) => n + (projectTasks[p.id] || []).length, 0)}</span></button>
-            <button type="button" className={activePage === "clients" ? "active" : ""} onClick={() => setActivePage("clients")}>♧ <span>العملاء والمحادثات</span><span className="nav-count">{clients.length}</span></button>
+            <button type="button" className={activePage === "proposals" ? "active" : ""} onClick={() => setActivePage("proposals")}>↗ <span>عروض التقديم</span><span className={`nav-count${proposals.length > 0 ? " has-count" : ""}`}>{proposals.length}</span></button>
+            <button type="button" className={activePage === "projects" ? "active" : ""} onClick={() => setActivePage("projects")}>▤ <span>المشاريع</span><span className={`nav-count${projects.length > 0 ? " has-count" : ""}`}>{projects.length}</span></button>
+            <button type="button" className={activePage === "tasks" ? "active" : ""} onClick={() => setActivePage("tasks")}>✓ <span>مركز المهام</span><span className={`nav-count${projects.reduce((n,p) => n + (projectTasks[p.id] || []).length, 0) > 0 ? " has-count" : ""}`}>{projects.reduce((n,p) => n + (projectTasks[p.id] || []).length, 0)}</span></button>
+            <button type="button" className={activePage === "clients" ? "active" : ""} onClick={() => setActivePage("clients")}>♧ <span>العملاء والمحادثات</span><span className={`nav-count${clients.length > 0 ? " has-count" : ""}`}>{clients.length}</span></button>
           </div>
           <div className="nav-group"><span className="nav-group-title">الملف والإعدادات</span>
             <button type="button" className={activePage === "profile" ? "active" : ""} onClick={() => setActivePage("profile")}>◎ <span>ملف Upwork ومعرض الأعمال</span></button>
@@ -1465,9 +1466,9 @@ function App() {
             <div className="mcp-heading-title"><h2>مصدر وظائف Upwork السحابي</h2></div>
           </div>
           <div className="agent-feed-status" aria-live="polite">
-            <span className={`feed-status-dot ${opportunitySourceConnected ? "online" : "offline"}`}></span>
-            <strong>{opportunitySourceConnected ? "مصدر Upwork متصل" : "اتصال Upwork السحابي غير معتمد بعد"}</strong>
-            <span>{sourceMessage}</span>
+            <span className={`feed-status-dot ${agentStatus === "online" ? "online" : "offline"}`}></span>
+            <strong className={agentStatus === "online" ? "agent-connected" : ""}>{agentStatus === "online" ? "متصل عبر Windows Agent" : "Windows Agent غير متصل"}</strong>
+            <span>{agentStatus === "online" ? "الوكيل المحلي متصل وجاهز لاستقبال طلبات البحث." : sourceMessage}</span>
             <span className="last-upwork-sync">آخر تحديث محفوظ: {latestUpworkSync ? formatRelativeArabicDate(latestUpworkSync) : "لا توجد مزامنة محفوظة"}</span>
             <button type='button' className='primary-button' onClick={() => requestOpportunitySearch(filters)} disabled={!session || sourceSearchBusy}>{sourceSearchBusy ? 'جارٍ البحث في Upwork...' : 'ابدأ البحث المباشر الآن'}</button>
           </div>
@@ -1487,7 +1488,7 @@ function App() {
               <label className="field"><span>تقييم العميل</span><select value={jobFilters.min_client_rating} onChange={(e) => setJobFilters((v) => ({ ...v, min_client_rating: e.target.value, preset: "" }))}><option value="">أي تقييم</option><option value="4.5">4.5 فأعلى</option></select></label>
               <label className="field"><span>نوع الميزانية</span><select value={jobFilters.budget_type} onChange={(e) => setJobFilters((v) => ({ ...v, budget_type: e.target.value, preset: "" }))}><option value="">الكل</option><option value="hourly">بالساعة</option><option value="fixed">ثابت</option></select></label>
               <label className="field"><span>الحد الأدنى للميزانية (USD)</span><input type="number" min="0" value={jobFilters.min_budget} onChange={(e) => setJobFilters((v) => ({ ...v, min_budget: e.target.value, preset: "" }))} placeholder="—" /></label>
-              <label className="field"><span>الترتيب</span><select value={jobFilters.sort_by} onChange={(e) => setJobFilters((v) => ({ ...v, sort_by: e.target.value }))}><option value="newest">الأحدث نشراً</option><option value="proposals">الأقل عروضاً</option><option value="budget">الأعلى ميزانية</option><option value="score">أعلى مؤشر فرصة</option></select></label>
+              <label className="field job-sort-field"><span>الترتيب</span><select value={jobFilters.sort_by} onChange={(e) => setJobFilters((v) => ({ ...v, sort_by: e.target.value }))}><option value="newest">الأحدث نشراً</option><option value="proposals">الأقل عروضاً</option><option value="budget">الأعلى ميزانية</option><option value="score">أعلى مؤشر فرصة</option></select></label>
               <label className="job-db-check"><input type="checkbox" checked={jobFilters.interested_only} onChange={(e) => setJobFilters((v) => ({ ...v, interested_only: e.target.checked }))} /> المهتم بها فقط</label>
               <label className="job-db-check"><input type="checkbox" checked={jobFilters.include_ignored} onChange={(e) => setJobFilters((v) => ({ ...v, include_ignored: e.target.checked }))} /> إظهار المتجاهلة</label>
             </div>
@@ -1505,23 +1506,46 @@ function App() {
                 const decision = item.user_status || opportunityDecisions[decisionId];
                 const client = item.client || {};
                 const skills = displayJobValue(item.skills);
+                const skillItems = (Array.isArray(item.skills) ? item.skills : skills.split(/[,،]/))
+                  .map((skill) => typeof skill === "string" ? skill.trim() : displayJobValue(skill?.name || skill?.skill || ""))
+                  .filter(Boolean).slice(0, 6);
                 const budget = displayJobValue(item.budget);
+                const budgetType = item.budget_type || item.budgetType || item.job_type || "";
+                const budgetTypeLabel = /hour/i.test(String(budgetType)) ? "Hourly" : /fixed/i.test(String(budgetType)) ? "Fixed" : "";
+                const experience = item.experience_level || item.experienceLevel;
+                const duration = item.duration || item.durationLabel;
+                const engagement = item.engagement || item.hours_per_week || item.hoursPerWeek;
                 const description = getJobDescription(item);
-                const postedRaw = item.published_at || item.published_date || item.posted_at || item.created_at || item.created_on;
-                const posted = formatRelativeArabicDate(postedRaw);
+                const sourceSnippet = item.description_snippet || item.snippet || item.search_preview;
+                const summarySource = displayJobValue(sourceSnippet || description);
+                const summaryLines = summarySource.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+                const summaryExcerpt = (summaryLines.length > 1 ? summaryLines.slice(0, 2).join(" ") : summarySource.split(/(?<=[.!?؟])\s+/).slice(0, 2).join(" ")).slice(0, 420);
+                const postedDate = formatUpworkPublishedAt(getUpworkPublishedAt(item));
                 const proposals = formatProposalCount(item.proposals_label || item.proposals_tier || item.proposals || item.proposal_count);
                 const isVerified = client.payment_verified === true || client.is_payment_verified === true || (!/unverified|غير موثق/i.test(String(client.verification_status || "")) && /verified|payment verified|موثق|موثّق/i.test(String(client.verification_status || client.payment_verification_status || "")));
+                const hasPaymentStatus = client.payment_verified === true || client.payment_verified === false || client.is_payment_verified === true || client.is_payment_verified === false || Boolean(client.verification_status || client.payment_verification_status);
+                const clientRating = client.rating === undefined || client.rating === null ? "" : `★ ${Number(client.rating).toFixed(1)}`;
                 const actionKey = `live:${job.id}:${item.upwork_job_id || item.id || item.job_id || index}`;
                 return <details className="agent-job-card agent-job-details" key={decisionId}>
                   <summary className="agent-job-summary">
                     <span className="agent-job-summary-main">
                       <strong>{item.title || "وظيفة على Upwork"}</strong>
                       <span className="agent-job-summary-meta">
+                        {budgetTypeLabel && <span>{budgetTypeLabel}</span>}
                         {budget && <span className="job-budget" dir="ltr" style={{unicodeBidi:"isolate"}}>{budget}</span>}
+                        {experience && <span>{displayJobValue(experience)}</span>}
+                        {duration && <span>{displayJobValue(duration)}</span>}
+                        {engagement && <span>{displayJobValue(engagement)}</span>}
                         {proposals && <span>{proposals}</span>}
-                        {(client.verification_status || client.payment_verification_status || client.payment_verified === true || client.is_payment_verified === true) && <span className={isVerified ? "verified-client" : ""}>{isVerified ? "✓ موثّق الدفع" : displayJobValue(client.verification_status || client.payment_verification_status) || "حالة الدفع غير موضحة"}</span>}
-                        {posted && <span>{posted}</span>}
+                        {hasPaymentStatus && <span className={isVerified ? "verified-client" : ""}>{isVerified ? "✓ الدفع موثّق" : "الدفع غير موثّق"}</span>}
+                        {clientRating && <span>{clientRating}</span>}
+                        {client.country && <span>{displayJobValue(client.country)}</span>}
+                        <span title={postedDate.local || undefined}>{postedDate.relative}</span>
+                        {decision === "interested" && <span className="agent-job-decision-chip interested">مهتم بها</span>}
+                        {decision === "ignored" && <span className="agent-job-decision-chip ignored">متجاهلة</span>}
                       </span>
+                      {summaryExcerpt && <span className="agent-job-summary-excerpt"><small>{sourceSnippet ? "مقتطف من الوصف: " : "نبذة مختصرة: "}{summaryExcerpt}</small></span>}
+                      {skillItems.length > 0 && <span className="agent-job-summary-skills">{skillItems.map((skill, skillIndex) => <span className="agent-job-skill-chip" key={`${skill}-${skillIndex}`}>{skill}</span>)}</span>}
                     </span>
                     <span className="agent-job-expand-hint"><span className="when-closed">عرض التفاصيل</span><span className="when-open">إخفاء التفاصيل</span><span className="agent-job-chevron">⌄</span></span>
                   </summary>

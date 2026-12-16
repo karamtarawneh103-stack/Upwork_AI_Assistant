@@ -80,9 +80,21 @@ class CanonicalJobNormalizerTests(unittest.TestCase):
 
     def test_exact_proposal_count_and_timestamps_are_normalized(self):
         from job_search import normalize_upwork_job
-        row = normalize_upwork_job({"id": "125", "title": "QA", "proposal_count": 7, "created_at": 1797330000})
+        row = normalize_upwork_job({"id": "125", "title": "QA", "proposal_count": 7, "publishedOn": "2026-12-15T10:00:00Z", "created_at": 1797330000})
         self.assertEqual((row["proposals_min"], row["proposals_max"]), (7, 7))
-        self.assertTrue(row["published_at"].endswith("+00:00"))
+        self.assertEqual(row["published_at"], "2026-12-15T10:00:00+00:00")
+
+    def test_database_created_at_is_not_used_as_upwork_publication_time(self):
+        from job_search import normalize_upwork_job
+        row = normalize_upwork_job({"id": "126", "title": "No source date", "created_at": 1797330000})
+        self.assertIsNone(row["published_at"])
+
+    def test_upwork_publication_timestamp_aliases_are_supported(self):
+        from job_search import normalize_upwork_job
+        for field in ("publishedDateTime", "publishedOn", "createdOn", "published_at"):
+            with self.subTest(field=field):
+                row = normalize_upwork_job({"id": field, "title": "Timestamp", field: "2026-12-15T10:00:00Z"})
+                self.assertEqual(row["published_at"], "2026-12-15T10:00:00+00:00")
 
     def test_missing_identity_is_rejected(self):
         from job_search import normalize_upwork_job, JobReadError
