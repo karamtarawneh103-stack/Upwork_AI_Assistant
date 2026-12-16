@@ -1,0 +1,36 @@
+name: Build UpworkAgent executable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-agent:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install executable build dependencies
+        run: python -m pip install -r windows_agent/requirements-build.txt
+
+      - name: Build standalone console executable
+        run: python -m PyInstaller --noconfirm --clean --onefile --console --name UpworkAgent --paths . windows_agent/exe_entry.py
+
+      - name: Verify executable starts
+        run: .\dist\UpworkAgent.exe --help
+
+      - name: Upload UpworkAgent.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: UpworkAgent-Windows-x64
+          path: dist/UpworkAgent.exe
+          if-no-files-found: error
+          retention-days: 14
