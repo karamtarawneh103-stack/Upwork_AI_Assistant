@@ -1,8 +1,10 @@
+import json
 import subprocess
 import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from mcp_adapter import CodexMCPAdapter, _communicate_cancellable
 from codex_runtime import resolve_codex_executable
@@ -97,6 +99,145 @@ class AdapterSafetyTests(unittest.TestCase):
         self.assertNotIn("example.com", value)
         self.assertNotIn("secret", value)
         self.assertNotIn("abc123", value)
+
+
+    def _run_adapter_with_jsonl(self, events, stderr_text="", sleep_after=20):
+        lines = "\n".join(json.dumps(event) for event in events)
+        if len(stderr_text) > 100_000 and stderr_text and len(set(stderr_text)) == 1:
+            stderr_write = f"sys.stderr.write({stderr_text[0]!r} * {len(stderr_text)}); sys.stderr.flush()"
+        else:
+            stderr_write = f"sys.stderr.write({stderr_text!r}); sys.stderr.flush()"
+        script = (
+            "import sys,time\n"
+            f"{stderr_write}\n"
+            f"sys.stdout.write({lines!r} + '\\n'); sys.stdout.flush()\n"
+            f"time.sleep({sleep_after})\n"
+        )
+        real_popen = subprocess.Popen
+        def popen(*args, **kwargs):
+            return real_popen(
+                [sys.executable, "-u", "-c", script],
+                stdin=kwargs.get("stdin"), stdout=kwargs.get("stdout"),
+                stderr=kwargs.get("stderr"), text=True,
+                encoding=kwargs.get("encoding"), errors=kwargs.get("errors"),
+                cwd=kwargs.get("cwd"), bufsize=kwargs.get("bufsize", -1),
+            )
+        with patch("mcp_adapter.subprocess.Popen", side_effect=popen):
+            adapter = CodexMCPAdapter(executable="codex", timeout=4, min_interval=0)
+            return adapter.call("find_jobs", {"action": "search", "org_uid": "verified-org", "params": {}})
+
+    def test_completed_codex_apps_upwork_call_returns_structured_content_without_turn_completed(self):
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {
+                "id": "call-1", "type": "mcp_tool_call",
+                "server": "codex_apps", "tool": "upwork",
+                "result": {"structured_content": {"jobs": [{"id": "real-123"}]}},
+            },
+        }])
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(json.loads(result.text), {"jobs": [{"id": "real-123"}]})
+        self.assertLess(result.elapsed_seconds, 4)
+
+    def test_completed_codex_apps_upwork_call_accepts_camel_case_structured_content(self):
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {
+                "id": "call-camel", "type": "mcp_tool_call",
+                "server": "codex_apps", "tool": "upwork",
+                "result": {"structuredContent": {"jobs": [{"id": "camel-123"}]}},
+            },
+        }])
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(json.loads(result.text), {"jobs": [{"id": "camel-123"}]})
+
+    def test_null_structured_content_falls_back_to_content(self):
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {
+                "id": "call-fallback-null", "type": "mcp_tool_call",
+                "server": "codex_apps", "tool": "upwork",
+                "result": {"structured_content": None, "content": [{"type": "text", "text": "{\"fallback\":true}"}]},
+            },
+        }])
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(result.text, '{"fallback":true}')
+
+    def test_empty_structured_content_falls_back_to_content(self):
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {
+                "id": "call-fallback-empty", "type": "mcp_tool_call",
+                "server": "codex_apps", "tool": "upwork",
+                "result": {"structuredContent": {}, "content": "usable content"},
+            },
+        }])
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(result.text, "usable content")
+
+    def test_per_call_timeout_includes_minimum_interval_wait(self):
+        adapter = CodexMCPAdapter(executable="codex", timeout=10, min_interval=1)
+        adapter._last_call = time.monotonic()
+        with patch("mcp_adapter.subprocess.Popen") as popen:
+            result = adapter.call("find_jobs", {"action": "search", "params": {}}, timeout=0.04)
+        self.assertFalse(result.ok)
+        self.assertIn("timed out", result.error)
+        self.assertGreaterEqual(result.elapsed_seconds, 0.03)
+        popen.assert_not_called()
+
+    def test_completed_codex_apps_upwork_call_accepts_content_blocks(self):
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {
+                "id": "call-2", "type": "mcp_tool_call",
+                "server": "codex_apps", "tool": "upwork",
+                "result": {"content": [{"type": "text", "text": "{\"ok\":true}"}]},
+            },
+        }])
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(result.text, '{"ok":true}')
+
+    def test_mcp_server_mismatch_is_rejected(self):
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {"id": "call-3", "type": "mcp_tool_call",
+                     "server": "other_server", "tool": "upwork",
+                     "result": {"content": "not accepted"}},
+        }])
+        self.assertFalse(result.ok)
+        self.assertIn("codex_apps/upwork", result.error)
+
+    def test_mcp_tool_mismatch_is_rejected(self):
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {"id": "call-4", "type": "mcp_tool_call",
+                     "server": "codex_apps", "tool": "other_tool",
+                     "result": {"content": "not accepted"}},
+        }])
+        self.assertFalse(result.ok)
+        self.assertIn("codex_apps/upwork", result.error)
+
+    def test_multiple_mcp_invocations_are_rejected_before_result(self):
+        result = self._run_adapter_with_jsonl([
+            {"type": "item.started", "item": {"id": "call-a", "type": "mcp_tool_call",
+             "server": "codex_apps", "tool": "upwork"}},
+            {"type": "item.started", "item": {"id": "call-b", "type": "mcp_tool_call",
+             "server": "codex_apps", "tool": "upwork"}},
+            {"type": "item.completed", "item": {"id": "call-a", "type": "mcp_tool_call",
+             "server": "codex_apps", "tool": "upwork", "result": {"content": "duplicate"}}},
+        ])
+        self.assertFalse(result.ok)
+        self.assertIn("more than one MCP tool call", result.error)
+
+    def test_stderr_is_drained_while_mcp_result_arrives(self):
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {"id": "call-5", "type": "mcp_tool_call",
+                     "server": "codex_apps", "tool": "upwork",
+                     "result": {"content": "ok"}},
+        }], stderr_text="x" * 1_000_000)
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(result.text, "ok")
 
     def test_missing_codex_is_reported(self):
         adapter = CodexMCPAdapter(executable=None)

@@ -278,8 +278,15 @@ def enrich_search_results_with_details(
     org_uid: str,
     role: str,
     result_payload: Any,
+    *,
+    time_budget_seconds: float = 85.0,
+    clock=time.monotonic,
 ) -> Any:
-    """Fetch missing job details independently; saved full descriptions are never fetched again."""
+    """Fetch missing details independently within one total MCP-detail deadline.
+
+    The budget covers per-job Upwork MCP detail calls, not the preceding local
+    saved-description lookup; that lookup is required to avoid redundant calls.
+    """
     if isinstance(result_payload, list):
         result_payload = {"results": result_payload}
     if not isinstance(result_payload, dict):
@@ -326,6 +333,9 @@ def enrich_search_results_with_details(
         if isinstance(saved, dict) and saved.get("upwork_job_id") and _has_full_description(saved)
     }
     errors: list[dict[str, str]] = []
+    # The shared deadline starts immediately before the first per-job detail call.
+    # Saved full descriptions above are local DB results and are not MCP detail calls.
+    deadline = clock() + max(0.0, float(time_budget_seconds))
     for row_index, job_id, search_row in candidates:
         if job_id in saved_full_by_id:
             saved_description = (
@@ -335,6 +345,16 @@ def enrich_search_results_with_details(
             )
             rows[row_index] = _set_verified_full_description(dict(search_row), saved_description)
             continue
+        remaining = deadline - clock()
+        if remaining <= 0:
+            failure_reason = (
+                f"Skipped because the overall {time_budget_seconds:g}-second "
+                "job-detail fetch deadline was reached."
+            )
+            search_row["description_fetch_error"] = failure_reason
+            errors.append({"job_id": job_id, "title": str(search_row.get("title") or "")[:200],
+                           "reason": failure_reason})
+            continue
         try:
             detail_args = {
                 "action": "get",
@@ -342,7 +362,7 @@ def enrich_search_results_with_details(
                 "params": {"id": job_id},
             }
             validate_job_request("find_jobs", detail_args, role)
-            detail_result = adapter.call("find_jobs", detail_args)
+            detail_result = adapter.call("find_jobs", detail_args, timeout=remaining)
             if not detail_result.ok:
                 raise AgentError(detail_result.error or "Upwork MCP detail request failed.")
             detail_payload = decode_mcp_response(detail_result.text)

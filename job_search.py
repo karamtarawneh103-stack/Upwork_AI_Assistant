@@ -365,5 +365,3 @@ def normalize_upwork_jobs(payload: Any) -> list[dict[str, Any]]:
     if isinstance(value, list):
         return [normalize_upwork_job(row) for row in value if isinstance(row, dict)]
     raise JobReadError("Upwork MCP did not return a job object or jobs list.")
-
-[Shellway operation op_mxp9roj775079f81: completed · sha256 7333c9c5ab9bcda2… · WebSocket]
