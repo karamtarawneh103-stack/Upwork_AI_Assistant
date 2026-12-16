@@ -1497,6 +1497,29 @@ def delete_saved_upwork_job(upwork_job_id: str, token: str = Depends(_access_tok
         raise HTTPException(status_code=404, detail={"code": "upwork_job_not_found", "message": "Saved Upwork job not found for this account."})
 
 
+@app.delete("/api/v1/opportunity-decisions/{external_job_id}", status_code=204)
+def delete_opportunity_decision(
+    external_job_id: str,
+    token: str = Depends(_access_token),
+    claims: dict[str, Any] = Depends(get_current_user),
+) -> None:
+    """Delete one saved opportunity decision belonging to the signed-in user."""
+    rows = _supabase_rest_request(
+        "DELETE", "opportunity_decisions", token,
+        params={
+            "external_job_id": f"eq.{external_job_id}",
+            "user_id": f"eq.{claims['sub']}",
+            "select": "external_job_id",
+        },
+        prefer="return=representation",
+    )
+    if not rows:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "opportunity_decision_not_found", "message": "Opportunity decision not found for this account."},
+        )
+
+
 @app.get("/api/v1/opportunities")
 def list_opportunities(
     q: str | None = Query(default=None, max_length=200),
