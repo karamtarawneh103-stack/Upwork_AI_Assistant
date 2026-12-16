@@ -139,7 +139,7 @@ class AdapterSafetyTests(unittest.TestCase):
             "item": {
                 "id": "call-2", "type": "mcp_tool_call",
                 "server": "codex_apps", "tool": "upwork",
-                "result": {"content": [{"type": "text", "text": "{\\"ok\\":true}"}]},
+                "result": {"content": [{"type": "text", "text": "{\"ok\":true}"}]},
             },
         }])
         self.assertTrue(result.ok, result.error)
