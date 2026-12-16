@@ -207,3 +207,7 @@ input[type="checkbox"] { width: auto; accent-color: var(--accent); }
   .saved-search-row .saved-load { grid-column: 1 / -1; }
   .task-card { align-items: stretch; }
 }
+
+.proposal-library-entry { display: grid; gap: 6px; }
+.proposal-list-actions { justify-content: flex-start; padding: 0 2px 5px; }
+.nav-group-title { user-select: none; }
