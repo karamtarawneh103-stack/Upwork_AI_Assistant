@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import "./styles.css";
 import { getJobDescription, mergeJobPayload } from "./job-data.js";
 import { appendToast, createToast } from "./ui-state.js";
+import { formatPostedDate, getUpworkPublishedAt } from "./published-date.js";
 
 const initialFilters = {
   q: "", payment_type: "", experience_level: "", min_budget: "",
@@ -1507,8 +1508,9 @@ function App() {
                 const skills = displayJobValue(item.skills);
                 const budget = displayJobValue(item.budget);
                 const description = getJobDescription(item);
-                const postedRaw = item.published_at || item.published_date || item.posted_at || item.created_at || item.created_on;
-                const posted = formatRelativeArabicDate(postedRaw);
+                const postedRaw = getUpworkPublishedAt(item);
+                const postedDate = formatPostedDate(postedRaw);
+                const posted = postedDate.relative;
                 const proposals = formatProposalCount(item.proposals_label || item.proposals_tier || item.proposals || item.proposal_count);
                 const isVerified = client.payment_verified === true || client.is_payment_verified === true || (!/unverified|غير موثق/i.test(String(client.verification_status || "")) && /verified|payment verified|موثق|موثّق/i.test(String(client.verification_status || client.payment_verification_status || "")));
                 const actionKey = `live:${job.id}:${item.upwork_job_id || item.id || item.job_id || index}`;
@@ -1520,7 +1522,7 @@ function App() {
                         {budget && <span className="job-budget" dir="ltr" style={{unicodeBidi:"isolate"}}>{budget}</span>}
                         {proposals && <span>{proposals}</span>}
                         {(client.verification_status || client.payment_verification_status || client.payment_verified === true || client.is_payment_verified === true) && <span className={isVerified ? "verified-client" : ""}>{isVerified ? "✓ موثّق الدفع" : displayJobValue(client.verification_status || client.payment_verification_status) || "حالة الدفع غير موضحة"}</span>}
-                        {posted && <span>{posted}</span>}
+                        <span title={postedDate.local || undefined}>{posted}</span>
                       </span>
                     </span>
                     <span className="agent-job-expand-hint"><span className="when-closed">عرض التفاصيل</span><span className="when-open">إخفاء التفاصيل</span><span className="agent-job-chevron">⌄</span></span>
