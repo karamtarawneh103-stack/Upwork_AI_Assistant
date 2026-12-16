@@ -211,3 +211,26 @@ input[type="checkbox"] { width: auto; accent-color: var(--accent); }
 .proposal-library-entry { display: grid; gap: 6px; }
 .proposal-list-actions { justify-content: flex-start; padding: 0 2px 5px; }
 .nav-group-title { user-select: none; }
+
+/* Keep each workspace view focused on its selected navigation destination. */
+.main-content > .workspace-section,
+.main-content > #opportunities,
+.main-content > .filters-card,
+.main-content > .saved-searches,
+.main-content > .intro-card,
+.main-content > .compact-workflow,
+.main-content > .next-steps { display: none; }
+.main-content[data-page="opportunities"] > .intro-card,
+.main-content[data-page="opportunities"] > .compact-workflow,
+.main-content[data-page="opportunities"] > #upwork-cloud-source { display: block; }
+.main-content[data-page="filters"] > #opportunities,
+.main-content[data-page="filters"] > .filters-card,
+.main-content[data-page="filters"] > .saved-searches { display: block; }
+.main-content[data-page="saved"] > #saved-opportunities,
+.main-content[data-page="profile"] > #profile,
+.main-content[data-page="clients"] > #clients,
+.main-content[data-page="local"] > #local-opportunities,
+.main-content[data-page="tasks"] > #task-center,
+.main-content[data-page="projects"] > #projects,
+.main-content[data-page="proposals"] > #proposals { display: block; }
+.main-content[data-page="opportunities"] > .next-steps { display: grid; }
