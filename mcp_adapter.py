@@ -30,7 +30,10 @@ def _matches_upwork_tool(server: Any, called_tool: Any, requested_tool: str) -> 
         return False
     names = {f"upwork__{requested_tool}", f"upwork.upwork__{requested_tool}"}
     if server == "codex_apps":
-        return called_tool in names
+        # Older Codex Apps events expose the MCP server alias as the tool name.
+        # Keep accepting that legacy shape while validating exact names whenever
+        # the event includes the namespaced tool identifier.
+        return called_tool == "upwork" or called_tool in names
     if server == "upwork":
         return called_tool in names or called_tool == requested_tool
     return False
@@ -310,7 +313,7 @@ class CodexMCPAdapter:
                                          elapsed_seconds=time.monotonic() - started)
                 if not _matches_upwork_tool(server, called_tool, tool):
                     stop_process()
-                    return AdapterResult(False, error="The MCP result did not match the requested read-only Upwork tool.",
+                    return AdapterResult(False, error="The MCP result did not match the requested read-only Upwork tool (expected codex_apps/upwork or the exact upwork tool name).",
                                          elapsed_seconds=time.monotonic() - started)
                 try:
                     result_text = self._mcp_result_text(item)
