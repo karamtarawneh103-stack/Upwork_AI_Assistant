@@ -318,7 +318,9 @@ def normalize_upwork_job(job: dict[str, Any], fetched_at: str | None = None) -> 
     budget = job.get("budget") if isinstance(job.get("budget"), dict) else {}
     budget_min = _number(_first_value(job, ("budget_min", "rate_min", "budget.min", "budget.minimum", "budget.amount")))
     budget_max = _number(_first_value(job, ("budget_max", "rate_max", "budget.max", "budget.maximum", "budget.amount")))
-    published_at = _iso_timestamp(_first_value(job, ("published_at", "published_date", "created_at", "created_date", "posted_at")))
+    published_at = _iso_timestamp(_first_value(job, (
+        "published_at", "publishedDateTime", "publishedOn", "createdOn", "published_date",
+    )))
     fetched = _iso_timestamp(fetched_at) or datetime.now(timezone.utc).isoformat()
     rating = _number(_first_value(client, ("rating", "score")))
     reviews = _number(_first_value(client, ("total_reviews", "reviews_count", "review_count")))
