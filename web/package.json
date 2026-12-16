@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "node --test src/job-data.test.js && vite build",
+    "build": "node --test src/job-data.test.js src/ui-state.test.js && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "node --test src/job-data.test.js"
   },

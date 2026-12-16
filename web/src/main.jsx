@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createClient } from "@supabase/supabase-js";
 import "./styles.css";
 import { getJobDescription, mergeJobPayload } from "./job-data.js";
+import { appendToast, createToast } from "./ui-state.js";
 
 const initialFilters = {
   q: "", payment_type: "", experience_level: "", min_budget: "",
@@ -65,10 +66,19 @@ function getStableJobId(item) {
 function App() {
   const [health, setHealth] = useState("checking");
   const [activePage, setActivePage] = useState("opportunities");
+  const [toasts, setToasts] = useState([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [browserNotifications, setBrowserNotifications] = useState(() => localStorage.getItem("upwork-ai.browser-notifications") === "true");
+  const [agentStatus, setAgentStatus] = useState("checking");
+  const [agentLastSeen, setAgentLastSeen] = useState(null);
+  const [projectEditingId, setProjectEditingId] = useState(null);
+  const [localOpportunityEditingId, setLocalOpportunityEditingId] = useState(null);
   const [opportunitySourceConnected, setOpportunitySourceConnected] = useState(false);
   const [filters, setFilters] = useState(initialFilters);
   const [savedSearches, setSavedSearches] = useState(() => supabase ? [] : readLocalSearches());
   const [savedSearchName, setSavedSearchName] = useState("");
+  const [savedSearchEditingId, setSavedSearchEditingId] = useState(null);
+  const [theme, setTheme] = useState(() => localStorage.getItem("upwork-ai.theme") || "dark");
   const [sourceMessage, setSourceMessage] = useState("جارٍ التحقق من اتصال الخدمة...");
   const [loading, setLoading] = useState(false);
   const [session, setSession] = useState(null);
@@ -128,6 +138,13 @@ function App() {
   });
 
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("upwork-ai.theme", theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#0b0f19" : "#f4f7fb");
+  }, [theme]);
+
+  useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [activePage]);
 
@@ -149,6 +166,38 @@ function App() {
         setSourceMessage("تعذر الاتصال بالخادم. تحقق من تشغيل خدمة API.");
       });
   }, []);
+
+  function pushToast(level, message) {
+    const id = globalThis.crypto?.randomUUID?.() || (Date.now() + "-" + Math.random());
+    const entry = createToast(level, message, id);
+    setToasts((current) => appendToast(current, entry, 6));
+    if (browserNotifications && "Notification" in window && Notification.permission === "granted") {
+      try { new Notification("Upwork AI Assistant", { body: entry.message }); } catch { /* optional */ }
+    }
+  }
+  async function enableBrowserNotifications() {
+    if (!("Notification" in window)) { pushToast("warning", "هذا المتصفح لا يدعم إشعارات سطح المكتب."); return; }
+    const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+    const enabled = permission === "granted";
+    setBrowserNotifications(enabled); localStorage.setItem("upwork-ai.browser-notifications", String(enabled));
+    pushToast(enabled ? "success" : "warning", enabled ? "تم تفعيل إشعارات المتصفح." : "لم يمنح المتصفح إذن الإشعارات.");
+  }
+  useEffect(() => {
+    if (!session?.access_token) { setAgentStatus("offline"); setAgentLastSeen(null); return undefined; }
+    let active = true;
+    const refresh = async () => {
+      try {
+        const devices = await apiRequest("/api/v1/agent-devices");
+        if (!active) return;
+        const now = Date.now();
+        const live = (Array.isArray(devices) ? devices : []).filter((d) => !d.revoked_at && d.last_seen_at && now - new Date(d.last_seen_at).getTime() < 120000);
+        live.sort((a, b) => new Date(b.last_seen_at) - new Date(a.last_seen_at));
+        setAgentStatus(live.length ? "online" : "offline"); setAgentLastSeen(live[0]?.last_seen_at || null);
+      } catch { if (active) setAgentStatus("unknown"); }
+    };
+    refresh(); const timer = window.setInterval(refresh, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [session?.access_token]);
 
   useEffect(() => {
     if (!supabase) return undefined;
@@ -224,6 +273,14 @@ function App() {
     } finally { setUpworkJobsLoading(false); }
   }
 
+  async function deleteSavedUpworkJob(item) {
+    if (!item?.upwork_job_id || !window.confirm("حذف الوظيفة المحفوظة من قاعدة بيانات حسابك؟")) return;
+    try {
+      await apiRequest("/api/v1/upwork-jobs/" + encodeURIComponent(item.upwork_job_id), { method: "DELETE" });
+      await loadUpworkJobs(); pushToast("success", "تم حذف الوظيفة المحفوظة من بيانات حسابك.");
+    } catch (error) { pushToast("error", error.message); }
+  }
+
   async function updateUpworkJob(item, updates) {
     try {
       await apiRequest("/api/v1/upwork-jobs/" + encodeURIComponent(item.upwork_job_id), {
@@ -235,8 +292,21 @@ function App() {
   }
 
   async function fetchFullJobDetails(item) {
-    if (!item?.upwork_job_id) return;
-    setWorkspaceMessage("جلب التفاصيل الكاملة من Upwork غير متاح حالياً: لم يُعتمد بعد اتصال سحابي رسمي للتطبيق. لم نستخدم مقتطفاً بديلاً أو بيانات تخمينية.");
+    if (!item?.upwork_job_id) { pushToast("warning", "لا يتوفر معرّف Upwork أصلي لهذه الوظيفة."); return; }
+    setWorkspaceMessage("جارٍ إرسال طلب جلب التفاصيل إلى Windows Agent المحلي...");
+    try {
+      const devices = await apiRequest("/api/v1/agent-devices");
+      const now = Date.now();
+      const device = (Array.isArray(devices) ? devices : []).filter((d) => !d.revoked_at && d.id && d.last_seen_at && now - new Date(d.last_seen_at).getTime() < 120000).sort((a, b) => new Date(b.last_seen_at) - new Date(a.last_seen_at))[0];
+      if (!device) throw new Error("Windows Agent غير متصل. شغّل الوكيل المحلي ثم أعد المحاولة.");
+      const queued = await apiRequest("/api/v1/agent-jobs/details", { method: "POST", body: JSON.stringify({ device_id: device.id, job_id: String(item.upwork_job_id) }) });
+      const job = Array.isArray(queued) ? queued[0] : queued;
+      if (!job?.id) throw new Error("لم يُرجع الخادم معرّف طلب التفاصيل.");
+      const completed = await waitForAgentJob(job.id, 150000);
+      await loadUpworkJobs();
+      pushToast("success", "اكتمل جلب التفاصيل عبر Windows Agent وتم تحديث السجل.");
+      setWorkspaceMessage(completed.database_sync?.sync_warning || "اكتمل جلب تفاصيل الوظيفة.");
+    } catch (error) { pushToast("error", error.message); setWorkspaceMessage("تعذر جلب التفاصيل: " + error.message); }
   }
 
   async function loadWorkspace() {
@@ -412,15 +482,28 @@ function App() {
   async function createProject(event) {
     event.preventDefault();
     try {
-      await apiRequest("/api/v1/projects", {
-        method: "POST",
-        body: JSON.stringify({ title: projectTitle, description: projectDescription })
-      });
-      setProjectTitle("");
-      setProjectDescription("");
-      setWorkspaceMessage("تم إنشاء المشروع.");
+      const editing = !!projectEditingId;
+      await apiRequest(editing ? "/api/v1/projects/" + projectEditingId : "/api/v1/projects", { method: editing ? "PATCH" : "POST", body: JSON.stringify({ title: projectTitle, description: projectDescription }) });
+      setProjectTitle(""); setProjectDescription(""); setProjectEditingId(null);
+      setWorkspaceMessage(editing ? "تم تحديث المشروع." : "تم إنشاء المشروع."); pushToast("success", editing ? "تم تحديث المشروع." : "تم إنشاء المشروع.");
       await loadWorkspace();
-    } catch (error) { setWorkspaceMessage(error.message); }
+    } catch (error) { setWorkspaceMessage(error.message); pushToast("error", error.message); }
+  }
+  function editProject(project) { setProjectEditingId(project.id); setProjectTitle(project.title || ""); setProjectDescription(project.description || ""); setActivePage("projects"); }
+  async function deleteProject(project) {
+    if (!window.confirm("حذف المشروع وجميع مهامه؟")) return;
+    try { await apiRequest("/api/v1/projects/" + project.id, { method: "DELETE" }); await loadWorkspace(); pushToast("success", "تم حذف المشروع ومهامه."); }
+    catch (error) { pushToast("error", error.message); }
+  }
+  async function editTask(task) {
+    const title = window.prompt("عنوان المهمة", task.title || ""); if (title === null || !title.trim()) return;
+    try { await apiRequest("/api/v1/projects/" + task.project_id + "/tasks/" + task.id, { method: "PATCH", body: JSON.stringify({ title: title.trim() }) }); await loadWorkspace(); pushToast("success", "تم تحديث المهمة."); }
+    catch (error) { pushToast("error", error.message); }
+  }
+  async function deleteTask(projectId, taskId) {
+    if (!window.confirm("هل تريد حذف هذه المهمة نهائياً؟")) return;
+    try { await apiRequest("/api/v1/projects/" + projectId + "/tasks/" + taskId, { method: "DELETE" }); await loadWorkspace(); pushToast("success", "تم حذف المهمة."); }
+    catch (error) { pushToast("error", error.message); }
   }
 
   async function createTask(event, projectId) {
@@ -554,6 +637,43 @@ function App() {
     } catch (error) { setWorkspaceMessage(error.message); }
   }
 
+  async function editClient(client) {
+    const display_name = window.prompt("اسم العميل", client.display_name || "");
+    if (display_name === null || !display_name.trim()) return;
+    const notes = window.prompt("ملاحظات العميل (اتركها فارغة لمسحها)", client.notes || "");
+    if (notes === null) return;
+    try {
+      await apiRequest("/api/v1/clients/" + encodeURIComponent(client.id), { method: "PATCH", body: JSON.stringify({ display_name: display_name.trim(), notes }) });
+      await loadWorkspace(); pushToast("success", "تم تحديث بيانات العميل.");
+    } catch (error) { pushToast("error", error.message); }
+  }
+
+  async function deleteClient(client) {
+    if (!window.confirm("حذف العميل وجميع الرسائل المرتبطة به؟")) return;
+    try {
+      await apiRequest("/api/v1/clients/" + encodeURIComponent(client.id), { method: "DELETE" });
+      if (selectedClientId === client.id) { setSelectedClientId(""); setClientMessages([]); }
+      await loadWorkspace(); pushToast("success", "تم حذف العميل.");
+    } catch (error) { pushToast("error", error.message); }
+  }
+
+  async function editClientMessage(message) {
+    const body_original = window.prompt("تعديل نص الرسالة", message.body_original || "");
+    if (body_original === null || !body_original.trim()) return;
+    try {
+      await apiRequest(`/api/v1/clients/${selectedClientId}/messages/${message.id}`, { method: "PATCH", body: JSON.stringify({ body_original: body_original.trim() }) });
+      await loadClientMessages(selectedClientId); pushToast("success", "تم تعديل الرسالة.");
+    } catch (error) { pushToast("error", error.message); }
+  }
+
+  async function deleteClientMessage(message) {
+    if (!window.confirm("هل تريد حذف هذه الرسالة نهائياً؟")) return;
+    try {
+      await apiRequest(`/api/v1/clients/${selectedClientId}/messages/${message.id}`, { method: "DELETE" });
+      await loadClientMessages(selectedClientId); pushToast("success", "تم حذف الرسالة.");
+    } catch (error) { pushToast("error", error.message); }
+  }
+
   async function loadClientMessages(clientId) {
     setSelectedClientId(clientId);
     setClientAnalysis("");
@@ -599,19 +719,26 @@ function App() {
   async function addLocalOpportunity(event) {
     event.preventDefault();
     try {
-      await apiRequest("/api/v1/my-opportunities/import", {
-        method: "POST",
-        body: JSON.stringify({ records: [{
-          title: localOpportunityTitle,
-          description: localOpportunityDescription,
-          original_payload: { entered_via: "web_form", source_note: "User-entered content; not verified as live Upwork data." }
-        }] })
-      });
-      setLocalOpportunityTitle("");
-      setLocalOpportunityDescription("");
-      setWorkspaceMessage("حُفظت الفرصة كبيانات محلية أدخلها المستخدم، وليست مصنفة كبيانات حية.");
+      const editing = !!localOpportunityEditingId;
+      if (editing) await apiRequest("/api/v1/my-opportunities/" + localOpportunityEditingId, { method: "PATCH", body: JSON.stringify({ title: localOpportunityTitle, description: localOpportunityDescription }) });
+      else await apiRequest("/api/v1/my-opportunities/import", { method: "POST", body: JSON.stringify({ records: [{ title: localOpportunityTitle, description: localOpportunityDescription, original_payload: { entered_via: "web_form", source_note: "User-entered content; not verified as live Upwork data." } }] }) });
+      setLocalOpportunityTitle(""); setLocalOpportunityDescription(""); setLocalOpportunityEditingId(null);
+      setWorkspaceMessage(editing ? "تم تحديث الفرصة المحلية." : "حُفظت الفرصة كبيانات محلية أدخلها المستخدم، وليست بيانات حية."); pushToast("success", editing ? "تم تحديث الفرصة المحلية." : "تم حفظ الفرصة المحلية.");
       await loadWorkspace();
-    } catch (error) { setWorkspaceMessage(error.message); }
+    } catch (error) { setWorkspaceMessage(error.message); pushToast("error", error.message); }
+  }
+  function editLocalOpportunity(item) { setLocalOpportunityEditingId(item.id); setLocalOpportunityTitle(item.title || ""); setLocalOpportunityDescription(item.description || ""); setActivePage("local"); }
+  async function deleteLocalOpportunity(item) {
+    if (!window.confirm("هل تريد حذف هذه الفرصة المحلية؟")) return;
+    try { await apiRequest("/api/v1/my-opportunities/" + item.id, { method: "DELETE" }); await loadWorkspace(); pushToast("success", "تم حذف الفرصة المحلية."); }
+    catch (error) { pushToast("error", error.message); }
+  }
+  async function useOpportunityForProposal(item) {
+    if (!item?.title || !item?.description?.trim()) { pushToast("warning", "أدخل عنواناً ووصفاً قبل إعداد العرض."); return; }
+    setProposalEditingId(null); setProposalUpworkJobId(null); setProposalTitle(item.title);
+    setProposalDescription(item.description); setProposalEnglish(""); setProposalArabic("");
+    setProposalEditorOpen(true); setActivePage("proposals");
+    setWorkspaceMessage("أُدرجت الفرصة اليدوية في محرر العرض. يمكنك كتابة المسودة وحفظها؛ توليد AI يتطلب وظيفة Upwork محفوظة بوصفها الأصلي.");
   }
 
   async function analyzeLocalOpportunity(item) {
@@ -788,6 +915,26 @@ function App() {
     } catch (error) { setWorkspaceMessage(error.message); }
   }
 
+  async function deleteProposal(proposal) {
+    if (proposal.status === "submitted") { pushToast("warning", "لا يمكن حذف عرض تم تقديمه."); return; }
+    if (!window.confirm("هل تريد حذف مسودة العرض نهائياً؟")) return;
+    try {
+      await apiRequest("/api/v1/proposals/" + encodeURIComponent(proposal.id), { method: "DELETE" });
+      if (proposalEditingId === proposal.id) { setProposalEditingId(null); setProposalEditorOpen(false); }
+      await loadWorkspace(); pushToast("success", "تم حذف مسودة العرض.");
+    } catch (error) { pushToast("error", error.message); }
+  }
+
+  async function copyProposalAsDraft(proposal) {
+    try {
+      await apiRequest("/api/v1/proposals", { method: "POST", body: JSON.stringify({
+        title: (proposal.title || "عرض").trim() + " — نسخة",
+        cover_letter_en: proposal.cover_letter_en || "", cover_letter_ar: proposal.cover_letter_ar || ""
+      }) });
+      await loadWorkspace(); pushToast("success", "نُسخت صياغة العرض كمسودة جديدة للمراجعة.");
+    } catch (error) { pushToast("error", error.message); }
+  }
+
   function editProposal(proposal) {
     setProposalEditorOpen(true);
     setProposalEditingId(proposal.id);
@@ -854,41 +1001,39 @@ function App() {
 
   async function saveSearch() {
     const name = savedSearchName.trim();
-    if (!name) {
-      setSourceMessage("اكتب اسماً لعملية البحث قبل حفظها.");
-      return;
-    }
-    if (supabase && !session?.user) {
-      setSourceMessage("سجّل الدخول أولاً لحفظ عمليات البحث في حسابك.");
-      return;
-    }
-    if (supabase) {
-      const { data, error } = await supabase.from("saved_searches")
-        .insert({ user_id: session.user.id, name, filters: { ...filters } })
-        .select("id,name,filters,created_at").single();
-      if (error) {
-        setSourceMessage("تعذر حفظ البحث في الحساب: " + error.message);
+    if (!name) { setSourceMessage("اكتب اسماً لعملية البحث قبل الحفظ."); return; }
+    if (supabase && !session?.user) { setSourceMessage("سجّل الدخول أولاً لحفظ عمليات البحث في حسابك."); return; }
+    try {
+      if (savedSearchEditingId) {
+        const updated = { name, filters: { ...filters } };
+        if (supabase) await apiRequest("/api/v1/saved-searches/" + encodeURIComponent(savedSearchEditingId), {
+          method: "PATCH", body: JSON.stringify(updated)
+        });
+        const next = savedSearches.map((item) => item.id === savedSearchEditingId ? { ...item, ...updated } : item);
+        setSavedSearches(next);
+        if (!supabase) localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
+        setSavedSearchEditingId(null); setSavedSearchName("");
+        setSourceMessage("تم تحديث اسم ومعايير عملية البحث."); pushToast("success", "تم تحديث البحث المحفوظ.");
         return;
       }
-      setSavedSearches((current) => [{
-        id: data.id, name: data.name, filters: data.filters, savedAt: data.created_at
-      }, ...current]);
-      setSavedSearchName("");
-      setSourceMessage("حُفظت عملية البحث في حسابك السحابي.");
-      return;
-    }
-    const next = [...savedSearches, {
-      id: globalThis.crypto?.randomUUID?.() || String(Date.now()),
-      name, filters: { ...filters }, savedAt: new Date().toISOString()
-    }];
-    setSavedSearches(next);
-    try {
-      localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
-      setSavedSearchName("");
-      setSourceMessage("حُفظت معايير البحث محلياً في هذا المتصفح. إعداد Supabase غير مكتمل.");
-    } catch {
-      setSourceMessage("تعذر حفظ عمليات البحث في هذا المتصفح.");
-    }
+      if (supabase) {
+        const { data, error } = await supabase.from("saved_searches")
+          .insert({ user_id: session.user.id, name, filters: { ...filters } })
+          .select("id,name,filters,created_at").single();
+        if (error) throw error;
+        setSavedSearches((current) => [{ id: data.id, name: data.name, filters: data.filters, savedAt: data.created_at }, ...current]);
+        setSavedSearchName(""); setSourceMessage("حُفظت عملية البحث في حسابك السحابي."); return;
+      }
+      const next = [...savedSearches, { id: globalThis.crypto?.randomUUID?.() || String(Date.now()), name, filters: { ...filters }, savedAt: new Date().toISOString() }];
+      setSavedSearches(next); localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
+      setSavedSearchName(""); setSourceMessage("حُفظت معايير البحث محلياً في هذا المتصفح.");
+    } catch (error) { setSourceMessage("تعذر حفظ عملية البحث: " + error.message); }
+  }
+
+  function editSavedSearch(item) {
+    setSavedSearchEditingId(item.id); setSavedSearchName(item.name);
+    setFilters({ ...initialFilters, ...(item.filters || {}) }); setActivePage("filters");
+    setSourceMessage("عدّل الاسم أو المعايير ثم اضغط تحديث البحث المحفوظ.");
   }
 
   function loadSearch(item) {
@@ -897,6 +1042,7 @@ function App() {
   }
 
   async function deleteSearch(id) {
+    if (!window.confirm("هل تريد حذف عملية البحث المحفوظة؟")) return;
     if (supabase) {
       if (!session?.user) return;
       const { error } = await supabase.from("saved_searches")
@@ -906,11 +1052,13 @@ function App() {
         return;
       }
       setSavedSearches((current) => current.filter((item) => item.id !== id));
+      pushToast("success", "تم حذف عملية البحث.");
       return;
     }
     const next = savedSearches.filter((item) => item.id !== id);
     setSavedSearches(next);
     localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(next));
+    pushToast("success", "تم حذف عملية البحث المحلية.");
   }
 
   async function search(event, searchFilters = filters) {
@@ -1025,20 +1173,26 @@ function App() {
     !latest || (row.last_synced_at && row.last_synced_at > latest) ? row.last_synced_at : latest,
     null);
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={theme}>
       <aside className="sidebar">
         <div className="brand-mark">U<span>AI</span></div>
         <div className="brand-copy"><strong>Upwork Assistant</strong><small>بيئة إنجاز المشاريع</small></div>
         <nav aria-label="التنقل الرئيسي">
-          <button type="button" className={activePage === "opportunities" ? "active" : ""} onClick={() => setActivePage("opportunities")}>⌕ <span>بحث Upwork المباشر</span></button>
-          <button type="button" className={activePage === "saved" ? "active" : ""} onClick={() => setActivePage("saved")}>★ <span>الوظائف المهتم بها</span></button>
-          <button type="button" className={activePage === "filters" ? "active" : ""} onClick={() => setActivePage("filters")}>☷ <span>معايير البحث</span></button>
-          <button type="button" className={activePage === "profile" ? "active" : ""} onClick={() => setActivePage("profile")}>◎ <span>ملف Upwork ومعرض الأعمال</span></button>
-          <button type="button" className={activePage === "proposals" ? "active" : ""} onClick={() => setActivePage("proposals")}>↗ <span>عروض التقديم</span></button>
-          <button type="button" className={activePage === "projects" ? "active" : ""} onClick={() => setActivePage("projects")}>▤ <span>المشاريع</span></button>
-          <button type="button" className={activePage === "tasks" ? "active" : ""} onClick={() => setActivePage("tasks")}>✓ <span>مركز المهام</span></button>
-          <button type="button" className={activePage === "clients" ? "active" : ""} onClick={() => setActivePage("clients")}>♧ <span>العملاء والمحادثات</span></button>
-          <button type="button" className={activePage === "local" ? "active" : ""} onClick={() => setActivePage("local")}>＋ <span>فرص مدخلة يدوياً</span></button>
+          <div className="nav-group"><span className="nav-group-title">الفرص والبحث</span>
+            <button type="button" className={activePage === "opportunities" ? "active" : ""} onClick={() => setActivePage("opportunities")}>⌕ <span>بحث Upwork المباشر</span></button>
+            <button type="button" className={activePage === "saved" ? "active" : ""} onClick={() => setActivePage("saved")}>★ <span>الوظائف المهتم بها</span><span className="nav-count">{savedOpportunities.length}</span></button>
+            <button type="button" className={activePage === "filters" ? "active" : ""} onClick={() => setActivePage("filters")}>☷ <span>معايير البحث</span><span className="nav-count">{savedSearches.length}</span></button>
+            <button type="button" className={activePage === "local" ? "active" : ""} onClick={() => setActivePage("local")}>＋ <span>فرص مدخلة يدوياً</span><span className="nav-count">{localOpportunities.length}</span></button>
+          </div>
+          <div className="nav-group"><span className="nav-group-title">التنفيذ والمتابعة</span>
+            <button type="button" className={activePage === "proposals" ? "active" : ""} onClick={() => setActivePage("proposals")}>↗ <span>عروض التقديم</span><span className="nav-count">{proposals.length}</span></button>
+            <button type="button" className={activePage === "projects" ? "active" : ""} onClick={() => setActivePage("projects")}>▤ <span>المشاريع</span><span className="nav-count">{projects.length}</span></button>
+            <button type="button" className={activePage === "tasks" ? "active" : ""} onClick={() => setActivePage("tasks")}>✓ <span>مركز المهام</span><span className="nav-count">{projects.reduce((n,p) => n + (projectTasks[p.id] || []).length, 0)}</span></button>
+            <button type="button" className={activePage === "clients" ? "active" : ""} onClick={() => setActivePage("clients")}>♧ <span>العملاء والمحادثات</span><span className="nav-count">{clients.length}</span></button>
+          </div>
+          <div className="nav-group"><span className="nav-group-title">الملف والإعدادات</span>
+            <button type="button" className={activePage === "profile" ? "active" : ""} onClick={() => setActivePage("profile")}>◎ <span>ملف Upwork ومعرض الأعمال</span></button>
+          </div>
         </nav>
         <div className="sidebar-account" aria-label="حساب المستخدم">
           <div className="sidebar-account-top"><span className="pulse"></span><strong>حساب المستخدم</strong></div>
@@ -1059,6 +1213,7 @@ function App() {
         <header className="topbar">
           <div><span className="eyebrow">مساحة العمل</span><h1>{({
             opportunities: "بحث Upwork المباشر والوظائف",
+            tasks: "مركز المهام",
             saved: "الوظائف المهتم بها",
             filters: "معايير البحث المتقدم",
             profile: "ملفك المهني",
@@ -1068,9 +1223,17 @@ function App() {
             local: "الفرص المدخلة يدوياً"
           })[activePage]}</h1></div>
           <div className="topbar-actions">
+            <span className={"agent-status-pill " + agentStatus} title={agentLastSeen ? "آخر نبض: " + new Date(agentLastSeen).toLocaleString() : "حالة Windows Agent"}><i /> Windows Agent: {agentStatus === "online" ? "متصل" : agentStatus === "offline" ? "غير متصل" : agentStatus === "checking" ? "جارٍ الفحص" : "غير معروف"}</span>
+            <button type="button" className="notification-bell" onClick={() => setNotificationsOpen((v) => !v)} aria-label="الإشعارات">♢<span>{toasts.length}</span></button>
+            <button type="button" className="notification-permission" onClick={enableBrowserNotifications}>{browserNotifications ? "إشعارات المتصفح مفعّلة" : "تفعيل إشعارات المتصفح"}</button>
             <button type="button" className="gemini-icon-button" onClick={testGeminiProvider} disabled={!session?.access_token || geminiTestBusy} title={geminiTestBusy ? "جارٍ اختبار Gemini" : "اختبار Gemini"} aria-label="اختبار Gemini">✦</button>
+            <button type="button" className="theme-toggle" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "تفعيل الوضع الفاتح" : "تفعيل الوضع الداكن"} aria-pressed={theme === "light"} aria-live="polite" title={theme === "dark" ? "التبديل إلى الوضع الفاتح" : "التبديل إلى الوضع الداكن"}>{theme === "dark" ? "☀ فاتح" : "☾ داكن"}</button>
           </div>
+          {notificationsOpen && <div className="notification-popover" role="region" aria-label="سجل الإشعارات"><header><strong>الإشعارات</strong><button type="button" onClick={() => setToasts([])}>مسح الكل</button></header>
+            {toasts.length ? toasts.map((t) => <div className={"notification-item " + t.level} key={t.id}><span>{t.message}</span><button type="button" onClick={() => setToasts((v) => v.filter((x) => x.id !== t.id))}>×</button></div>) : <p>لا توجد إشعارات جديدة.</p>}
+          </div>}
         </header>
+        {toasts.length > 0 && <aside className="toast-stack" aria-live="polite">{toasts.map((t) => <div className={"toast-item " + t.level} key={t.id}><b>{t.level === "success" ? "نجاح" : t.level === "warning" ? "تنبيه" : t.level === "error" ? "خطأ" : "معلومة"}</b><span>{t.message}</span><button type="button" onClick={() => setToasts((v) => v.filter((x) => x.id !== t.id))}>×</button></div>)}</aside>}
 
         {workspaceMessage && activePage !== "proposals" && <p className="status-card global-status" role="status">{workspaceMessage}</p>}
         {geminiTestMessage && <p className="status-card global-status" role="status">{geminiTestMessage}</p>}
@@ -1204,12 +1367,14 @@ function App() {
           <div className="saved-header"><div><h3>عمليات البحث المحفوظة</h3><p>{supabase ? session?.user ? "تُحفظ في حسابك السحابي وتخضع لعزل بيانات المستخدم." : "سجّل الدخول لحفظ عمليات البحث في حسابك." : "تُحفظ محلياً في هذا المتصفح فقط حتى إعداد Supabase."}</p></div></div>
           <div className="save-search-form">
             <input aria-label="اسم عملية البحث" value={savedSearchName} onChange={(e) => setSavedSearchName(e.target.value)} placeholder="اسم لعملية البحث الحالية" />
-            <button type="button" className="secondary-button" onClick={saveSearch}>حفظ المعايير الحالية</button>
+            <button type="button" className="secondary-button" onClick={saveSearch}>{savedSearchEditingId ? "تحديث البحث المحفوظ" : "حفظ المعايير الحالية"}</button>
+            {savedSearchEditingId && <button type="button" className="text-button" onClick={() => { setSavedSearchEditingId(null); setSavedSearchName(""); }}>إلغاء التعديل</button>}
           </div>
           {savedSearches.length === 0 ? <p className="empty-saved">لا توجد عمليات بحث محفوظة.</p> :
             <div className="saved-list">{savedSearches.map((item) => <div className="saved-item saved-search-row" key={item.id}>
               <button type="button" className="saved-load" onClick={() => loadSearch(item)}>{item.name}</button>
               <button type="button" className="saved-search-run" onClick={() => executeSavedSearch(item)} disabled={!session || sourceSearchBusy}>{sourceSearchBusy ? "جارٍ التنفيذ..." : "▶ تنفيذ البحث"}</button>
+              <button type="button" className="text-button" onClick={() => editSavedSearch(item)}>تعديل</button>
               <button type="button" className="saved-delete" aria-label={`حذف ${item.name}`} onClick={() => deleteSearch(item.id)}>حذف</button>
             </div>)}</div>}
         </section>
@@ -1296,11 +1461,13 @@ function App() {
                     {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
                     {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
                     <div className="form-actions live-job-actions">
-                      <button type="button" className="primary-button job-primary-action" onClick={() => { prepareLiveJobProposal(item); analyzeOpportunity(item, actionKey); }} disabled={!session || !decisionId || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل وإعداد عرض"}</button>
+                      <button type="button" className="primary-button job-primary-action" onClick={() => analyzeOpportunity(item, actionKey)} disabled={!session || !decisionId || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل الفرصة"}</button>
+                <button type="button" className="secondary-button job-primary-action" onClick={() => prepareLiveJobProposal(item)} disabled={!session || !decisionId}>إعداد العرض</button>
                       <button type="button" className={decision === "interested" ? "decision-button selected" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "interested" })} disabled={!session || !decisionId}>{decision === "interested" ? "✓ مهتم" : "مهتم"}</button>
                       <button type="button" className={decision === "ignored" ? "decision-button selected muted" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "ignored" })} disabled={!session || !decisionId}>{decision === "ignored" ? "✓ تم التجاهل" : "تجاهل"}</button>
                       <button type="button" className={decision === "applied" ? "decision-button selected" : "decision-button"} onClick={() => updateUpworkJob(item, { user_status: "applied" })} disabled={!session || !decisionId}>{decision === "applied" ? "✓ سُجّل التقديم" : "تسجيل: تم التقديم"}</button>
                       {url && <a className="decision-button job-open-link" href={url} target="_blank" rel="noreferrer">فتح على Upwork ↗</a>}
+                      <button type="button" className="saved-delete" onClick={() => deleteSavedUpworkJob(item)}>حذف من الوظائف المحفوظة</button>
                     </div>
                     {decision === "interested" && <p className="decision-feedback">محفوظة في قائمة الوظائف المهتم بها.</p>}
                     {decision === "ignored" && <p className="decision-feedback muted">محفوظة في قائمة الوظائف المتجاهلة. يمكنك تغيير القرار.</p>}
@@ -1323,7 +1490,11 @@ function App() {
           </form>
           <div className="saved-list">{clients.map((client) => <div className="saved-item" key={client.id}>
             <strong>{client.display_name}</strong>
-            <button type="button" className="text-button" onClick={() => loadClientMessages(client.id)}>فتح المحادثة</button>
+            <div className="form-actions">
+              <button type="button" className="text-button" onClick={() => loadClientMessages(client.id)}>فتح المحادثة</button>
+              <button type="button" className="text-button" onClick={() => editClient(client)}>تعديل</button>
+              <button type="button" className="saved-delete" onClick={() => deleteClient(client)}>حذف</button>
+            </div>
           </div>)}</div>
           {selectedClientId && <form className="auth-form" onSubmit={saveClientMessage}>
             <textarea rows="4" value={clientMessage} onChange={(e) => setClientMessage(e.target.value)} placeholder="ألصق رسالة العميل هنا" required />
@@ -1335,6 +1506,10 @@ function App() {
           {clientAnalysis && <div className="status-card"><p>{clientAnalysis}</p></div>}
           <div className="saved-list">{clientMessages.map((message) => <article className="saved-item" key={message.id}>
             <div><small>{message.direction === "inbound" ? "واردة" : "صادرة مدخلة يدوياً"}</small><p>{message.body_original}</p></div>
+            <div className="form-actions">
+              <button type="button" className="text-button" onClick={() => editClientMessage(message)}>تعديل</button>
+              <button type="button" className="saved-delete" onClick={() => deleteClientMessage(message)}>حذف</button>
+            </div>
           </article>)}</div>
         </section>
 
@@ -1343,13 +1518,16 @@ function App() {
           <form className="auth-form" onSubmit={addLocalOpportunity}>
             <input value={localOpportunityTitle} onChange={(e) => setLocalOpportunityTitle(e.target.value)} placeholder="عنوان الوظيفة" required />
             <textarea rows="5" value={localOpportunityDescription} onChange={(e) => setLocalOpportunityDescription(e.target.value)} placeholder="الوصف الأصلي للوظيفة" required />
-            <button className="secondary-button" type="submit" disabled={!session}>حفظ الفرصة في حسابي</button>
+            <button className="secondary-button" type="submit" disabled={!session}>{localOpportunityEditingId ? "حفظ تعديل الفرصة" : "حفظ الفرصة في حسابي"}</button>
+            {localOpportunityEditingId && <button type="button" className="text-button" onClick={() => { setLocalOpportunityEditingId(null); setLocalOpportunityTitle(""); setLocalOpportunityDescription(""); }}>إلغاء التعديل</button>}
           </form>
           <div className="saved-list">{localOpportunities.map((item) => <article className="saved-item" key={item.id}>
             <div><strong>{item.title}</strong><small>المصدر: إدخال محلي من المستخدم</small><p>{item.description}</p>
               <div className="form-actions">
                 <button type="button" className="secondary-button" onClick={() => analyzeLocalOpportunity(item)} disabled={!session}>تحليل بمساعدة AI</button>
                 <button type="button" className="text-button" onClick={() => useOpportunityForProposal(item)}>إعداد عرض لهذه الفرصة</button>
+                <button type="button" className="text-button" onClick={() => editLocalOpportunity(item)}>تعديل</button>
+                <button type="button" className="saved-delete" onClick={() => deleteLocalOpportunity(item)}>حذف</button>
               </div>
               {opportunityAnalysis[item.id] && <div className="status-card"><p>{opportunityAnalysis[item.id]}</p></div>}
             </div>
@@ -1382,6 +1560,8 @@ function App() {
                   <label className="field"><span>حالة المهمة</span><select value={task.status} disabled={task.status === "done"} onChange={(event) => updateTaskStatus(task.project_id, task.id, event.target.value)}>
                     <option value="todo">لم تبدأ</option><option value="in_progress">قيد التنفيذ</option><option value="blocked">متوقفة</option><option value="review">بانتظار المراجعة</option><option value="done" disabled>مكتملة (تتطلب اعتماداً)</option>
                   </select></label>
+                  <button type="button" className="text-button" onClick={() => editTask(task)}>تعديل</button>
+                  <button type="button" className="saved-delete" onClick={() => deleteTask(task.project_id, task.id)}>حذف</button>
                   {task.status !== "done" && <button type="button" className="secondary-button" onClick={() => approveTask(task.project_id, task.id)}>اعتماد الإكمال</button>}
                 </div>
               </article>;
@@ -1394,11 +1574,13 @@ function App() {
           <form className="save-search-form" onSubmit={createProject}>
             <input value={projectTitle} onChange={(e) => setProjectTitle(e.target.value)} placeholder="عنوان المشروع" required />
             <input value={projectDescription} onChange={(e) => setProjectDescription(e.target.value)} placeholder="وصف مختصر (اختياري)" />
-            <button className="secondary-button" type="submit" disabled={!session}>إنشاء مشروع</button>
+            <button className="secondary-button" type="submit" disabled={!session}>{projectEditingId ? "حفظ تعديل المشروع" : "إنشاء مشروع"}</button>
+            {projectEditingId && <button type="button" className="text-button" onClick={() => { setProjectEditingId(null); setProjectTitle(""); setProjectDescription(""); }}>إلغاء التعديل</button>}
           </form>
           {projects.length === 0 ? <p className="empty-saved">لا توجد مشاريع محفوظة في حسابك.</p> :
             <div className="saved-list">{projects.map((project) => <article className="saved-item" key={project.id}>
               <div><strong>{project.title}</strong><p>{project.description}</p><small>الحالة: {project.status}</small>
+                <div className="form-actions"><button type="button" className="text-button" onClick={() => editProject(project)}>تعديل المشروع</button><button type="button" className="saved-delete" onClick={() => deleteProject(project)}>حذف المشروع</button></div>
                 {(projectTasks[project.id] || []).map((task) => <div className="saved-item" key={task.id}>
                   <span>{task.title} — {task.status}</span>
                   {task.status !== "done" && <button className="saved-delete" type="button" onClick={() => approveTask(project.id, task.id)}>اعتماد الإكمال</button>}
@@ -1428,11 +1610,17 @@ function App() {
               <div className="proposal-library-count">{proposals.length.toLocaleString("ar")} عرض محفوظ</div>
               <div className="proposal-library-list">
                 {proposals.filter((item) => (proposalStatusFilter === "all" || item.status === proposalStatusFilter) && (item.title || "").toLowerCase().includes(proposalListSearch.trim().toLowerCase())).map((proposal) => (
-                  <button type="button" className={`proposal-library-item ${proposalEditingId === proposal.id ? "active" : ""}`} key={proposal.id} onClick={() => editProposal(proposal)}>
-                    <strong>{proposal.title || "عرض دون عنوان"}</strong>
-                    <span className={`proposal-status-badge status-${proposal.status}`}>{({draft:"مسودة",review:"قيد المراجعة",approved:"جاهز داخلياً",withdrawn:"مسحوب"})[proposal.status] || proposal.status}</span>
-                    <small>{formatRelativeArabicDate(proposal.updated_at || proposal.created_at) || "تاريخ غير متاح"}</small>
-                  </button>
+                  <div className="proposal-library-entry" key={proposal.id}>
+                    <button type="button" className={`proposal-library-item ${proposalEditingId === proposal.id ? "active" : ""}`} onClick={() => editProposal(proposal)}>
+                      <strong>{proposal.title || "عرض دون عنوان"}</strong>
+                      <span className={`proposal-status-badge status-${proposal.status}`}>{({draft:"مسودة",review:"قيد المراجعة",approved:"جاهز داخلياً",withdrawn:"مسحوب"})[proposal.status] || proposal.status}</span>
+                      <small>{formatRelativeArabicDate(proposal.updated_at || proposal.created_at) || "تاريخ غير متاح"}</small>
+                    </button>
+                    <div className="form-actions proposal-list-actions">
+                      <button type="button" className="text-button" onClick={() => copyProposalAsDraft(proposal)}>نسخ كمسودة</button>
+                      {proposal.status !== "submitted" && <button type="button" className="saved-delete" onClick={() => deleteProposal(proposal)}>حذف</button>}
+                    </div>
+                  </div>
                 ))}
                 {proposals.filter((item) => (proposalStatusFilter === "all" || item.status === proposalStatusFilter) && (item.title || "").toLowerCase().includes(proposalListSearch.trim().toLowerCase())).length === 0 && <p className="proposal-library-empty">لا توجد عروض مطابقة لهذا البحث.</p>}
               </div>
