@@ -234,3 +234,155 @@ input[type="checkbox"] { width: auto; accent-color: var(--accent); }
 .main-content[data-page="projects"] > #projects,
 .main-content[data-page="proposals"] > #proposals { display: block; }
 .main-content[data-page="opportunities"] > .next-steps { display: grid; }
+
+
+/* Post-PR3 layout and RTL regressions. */
+.filters-card {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 13px;
+  padding: 17px;
+  direction: rtl;
+  text-align: right;
+}
+.main-content[data-page="filters"] > .filters-card { display: grid; }
+.filters-card > .field { min-width: 0; text-align: right; }
+.filters-card > .field.wide { grid-column: span 2; }
+.filters-card-footer {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  align-items: end;
+  gap: 13px;
+}
+.filters-card-footer .form-actions { justify-content: flex-start; }
+.save-search-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 10px;
+  direction: rtl;
+  margin: 12px 0;
+}
+.compact-workflow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0 22px;
+  padding: 12px;
+  direction: rtl;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+}
+.compact-workflow > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.compact-workflow > span b { color: var(--heading); }
+.compact-workflow > i {
+  display: block;
+  width: 22px;
+  height: 1px;
+  flex: 0 0 22px;
+  background: var(--border-strong);
+}
+.agent-job-cards { display: grid; gap: 12px; }
+.agent-job-card,
+.agent-job-summary,
+.agent-job-expanded,
+.agent-job-meta,
+.agent-job-description,
+.agent-job-description-missing,
+.job-notes-field {
+  direction: rtl;
+  text-align: right;
+}
+.agent-job-summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.agent-job-summary-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 5px;
+  text-align: right;
+}
+.agent-job-summary-main > strong { text-align: right; overflow-wrap: anywhere; }
+.agent-job-summary-meta { justify-content: flex-start; text-align: right; }
+.agent-job-expand-hint {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  white-space: nowrap;
+  text-align: right;
+}
+.agent-job-expand-hint .when-open { display: none; }
+.agent-job-details[open] .agent-job-expand-hint .when-closed { display: none; }
+.agent-job-details[open] .agent-job-expand-hint .when-open { display: inline; }
+.agent-job-chevron { display: inline-block; transition: transform .18s ease; }
+.agent-job-details[open] .agent-job-chevron { transform: rotate(180deg); }
+.agent-job-meta,
+.agent-job-actions,
+.saved-opportunity-actions { justify-content: flex-start; }
+.notification-bell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.notification-bell svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (max-width: 980px) {
+  .filters-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .filters-card { grid-template-columns: minmax(0, 1fr); }
+  .filters-card > .field.wide { grid-column: 1 / -1; }
+  .filters-card-footer { grid-template-columns: minmax(0, 1fr); }
+  .save-search-form { grid-template-columns: minmax(0, 1fr); }
+  .compact-workflow { justify-content: flex-start; gap: 7px; }
+  .compact-workflow > i { width: 12px; flex-basis: 12px; }
+  .agent-job-summary { flex-direction: column; }
+}
+
+/* Restore flex workflow display under page-scoped visibility rules. */
+.main-content[data-page="opportunities"] > .compact-workflow { display: flex; }
+.agent-job-card > summary { list-style: none; }
+.agent-job-card > summary::-webkit-details-marker { display: none; }
+.saved-opportunity-card {
+  direction: rtl;
+  text-align: right;
+}
+.saved-opportunity-card > div:first-child {
+  display: grid;
+  gap: 6px;
+  text-align: right;
+}
+.saved-opportunity-actions {
+  direction: rtl;
+  justify-content: flex-start;
+}

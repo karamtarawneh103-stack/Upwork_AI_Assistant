@@ -1394,12 +1394,18 @@ def update_upwork_job_user_fields(
     updates = payload.dict(exclude_unset=True)
     if not updates:
         raise HTTPException(status_code=422, detail="No user-owned fields were supplied.")
-    return _supabase_rest_request(
+    rows = _supabase_rest_request(
         "PATCH", "upwork_jobs", token,
         params={"upwork_job_id": f"eq.{upwork_job_id}", "user_id": f"eq.{claims['sub']}",
                 "select": "*"},
         json_body=updates, prefer="return=representation",
     )
+    if not rows:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "upwork_job_not_found", "message": "Saved Upwork job not found for this account."},
+        )
+    return rows
 
 
 class LocalOpportunityInput(BaseModel):

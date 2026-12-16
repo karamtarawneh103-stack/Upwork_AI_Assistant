@@ -27,3 +27,40 @@ test("Obsidian theme, grouped navigation and theme switch are present", () => {
   assert.equal((source.match(/nav-group-title/g) || []).length, 3);
   assert.ok(source.includes('className="theme-toggle"'));
 });
+
+
+test("interested-opportunity decisions use the saved-list table and owner scope", () => {
+  const source = readFileSync(new URL("./main.jsx", import.meta.url), "utf8");
+  assert.ok(source.includes('onClick={() => saveLiveOpportunityDecision(item, "interested")}'));
+  assert.ok(source.includes('.from("opportunity_decisions")'));
+  assert.ok(source.includes('.eq("user_id", session.user.id)'));
+  assert.ok(source.includes('{ onConflict: "user_id,external_job_id" }'));
+  assert.ok(source.includes('pushToast("error", message)'));
+  assert.ok(source.includes('method: "PATCH", body: JSON.stringify({ user_status: status })'));
+});
+
+test("sidebar counters remain connected to their live collection state", () => {
+  const source = readFileSync(new URL("./main.jsx", import.meta.url), "utf8");
+  for (const marker of [
+    "{savedOpportunities.length}", "{savedSearches.length}", "{localOpportunities.length}",
+    "{proposals.length}", "{projects.length}", "{clients.length}",
+    "projects.reduce((n,p) => n + (projectTasks[p.id] || []).length, 0)"
+  ]) assert.ok(source.includes(marker), "missing live sidebar count: " + marker);
+});
+
+test("RTL job cards, details labels, four-column filters and workflow have layout rules", () => {
+  const styles = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  for (const marker of [
+    "grid-template-columns: repeat(4, minmax(0, 1fr))",
+    ".agent-job-details[open] .agent-job-expand-hint .when-closed",
+    ".agent-job-details[open] .agent-job-expand-hint .when-open",
+    ".agent-job-summary", "direction: rtl", ".save-search-form", ".compact-workflow",
+    ".notification-bell svg"
+  ]) assert.ok(styles.includes(marker), "missing visual regression rule: " + marker);
+});
+
+test("page-scoped visibility preserves the workflow flex layout", () => {
+  const styles = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  assert.ok(styles.includes('.main-content[data-page="opportunities"] > .compact-workflow { display: flex; }'));
+  assert.ok(styles.includes(".saved-opportunity-card"));
+});
