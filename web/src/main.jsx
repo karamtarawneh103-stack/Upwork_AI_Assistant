@@ -38,6 +38,20 @@ function displayJobValue(value) {
   if (Array.isArray(value)) return value.map(displayJobValue).filter(Boolean).join("، ");
   return "";
 }
+function sanitizeJobText(value) {
+  return displayJobValue(value).replace(/<\/?untrusted_participant_content>/gi, "").trim();
+}
+function formatExperienceLabel(value) {
+  const raw = displayJobValue(value).trim();
+  const labels = {
+    entry_level: "مبتدئ",
+    intermediate: "متوسط",
+    expert: "خبير",
+    full_time: "دوام كامل",
+    part_time: "دوام جزئي"
+  };
+  return labels[raw.toLowerCase()] || raw;
+}
 function formatRelativeArabicDate(value) {
   if (!value) return "";
   const date = new Date(value);
@@ -1511,13 +1525,13 @@ function App() {
                   .filter(Boolean).slice(0, 6);
                 const budget = displayJobValue(item.budget);
                 const budgetType = item.budget_type || item.budgetType || item.job_type || "";
-                const budgetTypeLabel = /hour/i.test(String(budgetType)) ? "Hourly" : /fixed/i.test(String(budgetType)) ? "Fixed" : "";
+                const budgetTypeLabel = /hour/i.test(String(budgetType)) ? "Hourly" : /fixed/i.test(String(budgetType)) ? "Fixed" : formatExperienceLabel(budgetType) !== displayJobValue(budgetType).trim() ? formatExperienceLabel(budgetType) : "";
                 const experience = item.experience_level || item.experienceLevel;
                 const duration = item.duration || item.durationLabel;
                 const engagement = item.engagement || item.hours_per_week || item.hoursPerWeek;
                 const description = getJobDescription(item);
                 const sourceSnippet = item.description_snippet || item.snippet || item.search_preview;
-                const summarySource = displayJobValue(sourceSnippet || description);
+                const summarySource = sanitizeJobText(sourceSnippet || description);
                 const summaryLines = summarySource.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
                 const summaryExcerpt = (summaryLines.length > 1 ? summaryLines.slice(0, 2).join(" ") : summarySource.split(/(?<=[.!?؟])\s+/).slice(0, 2).join(" ")).slice(0, 420);
                 const postedDate = formatUpworkPublishedAt(getUpworkPublishedAt(item));
@@ -1533,7 +1547,7 @@ function App() {
                       <span className="agent-job-summary-meta">
                         {budgetTypeLabel && <span>{budgetTypeLabel}</span>}
                         {budget && <span className="job-budget" dir="ltr" style={{unicodeBidi:"isolate"}}>{budget}</span>}
-                        {experience && <span>{displayJobValue(experience)}</span>}
+                        {experience && <span>{formatExperienceLabel(experience)}</span>}
                         {duration && <span>{displayJobValue(duration)}</span>}
                         {engagement && <span>{displayJobValue(engagement)}</span>}
                         {proposals && <span>{proposals}</span>}
@@ -1544,22 +1558,22 @@ function App() {
                         {decision === "interested" && <span className="agent-job-decision-chip interested">مهتم بها</span>}
                         {decision === "ignored" && <span className="agent-job-decision-chip ignored">متجاهلة</span>}
                       </span>
-                      {summaryExcerpt && <span className="agent-job-summary-excerpt"><small>{sourceSnippet ? "مقتطف من الوصف: " : "نبذة مختصرة: "}{summaryExcerpt}</small></span>}
+                      {summaryExcerpt && <span className="agent-job-summary-excerpt" dir="auto"><small>{sourceSnippet ? "مقتطف من الوصف: " : "نبذة مختصرة: "}{summaryExcerpt}</small></span>}
                       {skillItems.length > 0 && <span className="agent-job-summary-skills">{skillItems.map((skill, skillIndex) => <span className="agent-job-skill-chip" key={`${skill}-${skillIndex}`}>{skill}</span>)}</span>}
                     </span>
                     <span className="agent-job-expand-hint"><span className="when-closed">عرض التفاصيل</span><span className="when-open">إخفاء التفاصيل</span><span className="agent-job-chevron">⌄</span></span>
                   </summary>
                   <div className="agent-job-expanded">
                     <div className="agent-job-meta">
-                      {item.experience_level && <span>الخبرة: {displayJobValue(item.experience_level)}</span>}
+                      {experience && <span>الخبرة: {formatExperienceLabel(experience)}</span>}
                       {item.duration && <span>المدة: {displayJobValue(item.duration)}</span>}
                       {item.engagement && <span>الالتزام: {displayJobValue(item.engagement)}</span>}
                       {client.country && <span>بلد العميل: {displayJobValue(client.country)}</span>}
                     </div>
-                    {description && <section className="agent-job-description"><h4>وصف الوظيفة الأصلي</h4><p>{description}</p></section>}
+                    {description && <section className="agent-job-description"><h4>وصف الوظيفة الأصلي</h4><p dir="auto">{description}</p></section>}
                     {!description && <div className="agent-job-description-missing"><p>لم يرسل مصدر Upwork الوصف الكامل لهذه الوظيفة. لم نعرض مقتطفاً أو ملخصاً على أنه الوصف الأصلي.</p>{item.description_fetch_error && <p className="agent-error">سبب تعذر جلب تفاصيل هذه الوظيفة: {item.description_fetch_error}</p>}<button type="button" className="secondary-button" onClick={() => fetchFullJobDetails(item)} disabled={!opportunitySourceConnected}>{opportunitySourceConnected ? "جلب الوصف الكامل من Upwork" : "التفاصيل غير متاحة حالياً"}</button></div>}
                     {skills && <p className="agent-job-skills"><b>المهارات المطلوبة:</b> {skills}</p>}
-                    {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل: {displayJobValue(client.rating)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</p>}
+                    {client.rating !== undefined && client.rating !== null && <p className="agent-client-rating">تقييم العميل: <span className="agent-client-rating-value">★ {Number(client.rating).toFixed(2)}{client.total_reviews ? ` · ${displayJobValue(client.total_reviews)} مراجعة` : ""}</span></p>}
                     <div className="form-actions live-job-actions">
                       <button type="button" className="primary-button job-primary-action" onClick={() => analyzeOpportunity(item, actionKey)} disabled={!session || !decisionId || !!opportunityBusy[actionKey]}>{opportunityBusy[actionKey] ? "جارٍ التحليل..." : "تحليل الفرصة"}</button>
                 <button type="button" className="secondary-button job-primary-action" onClick={() => prepareLiveJobProposal(item)} disabled={!session || !decisionId}>إعداد العرض</button>
