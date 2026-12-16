@@ -58,3 +58,9 @@ test("RTL job cards, details labels, four-column filters and workflow have layou
     ".notification-bell svg"
   ]) assert.ok(styles.includes(marker), "missing visual regression rule: " + marker);
 });
+
+test("page-scoped visibility preserves the workflow flex layout", () => {
+  const styles = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  assert.ok(styles.includes('.main-content[data-page="opportunities"] > .compact-workflow { display: flex; }'));
+  assert.ok(styles.includes(".saved-opportunity-card"));
+});
