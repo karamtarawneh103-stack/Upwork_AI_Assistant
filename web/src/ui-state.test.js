@@ -64,3 +64,19 @@ test("page-scoped visibility preserves the workflow flex layout", () => {
   assert.ok(styles.includes('.main-content[data-page="opportunities"] > .compact-workflow { display: flex; }'));
   assert.ok(styles.includes(".saved-opportunity-card"));
 });
+
+
+test("ignored opportunity decisions can be deleted through the owner-scoped API", () => {
+  const source = readFileSync(new URL("./main.jsx", import.meta.url), "utf8");
+  assert.ok(source.includes("async function deleteOpportunityDecision(item)"));
+  assert.ok(source.includes('"/api/v1/opportunity-decisions/" + encodeURIComponent(externalJobId)'));
+  assert.ok(source.includes('method: "DELETE"'));
+  assert.ok(source.includes('window.confirm("هل تريد حذف قرار تجاهل هذه الوظيفة نهائياً من قائمتك؟")'));
+  assert.ok(source.includes('setIgnoredOpportunities((current) => current.filter((row) => row.external_job_id !== externalJobId))'));
+  assert.ok(source.includes('className="danger-button" onClick={() => deleteOpportunityDecision(item)}>حذف</button>'));
+});
+
+test("toast stack is anchored to the lower left", () => {
+  const styles = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  assert.ok(styles.includes(".toast-stack { position: fixed; z-index: 60; bottom: 20px; left: 20px; top: auto;"));
+});
