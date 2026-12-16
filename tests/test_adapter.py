@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from mcp_adapter import CodexMCPAdapter, _communicate_cancellable
+from mcp_adapter import CodexMCPAdapter, READ_ONLY_TOOLS, _communicate_cancellable, _matches_upwork_tool
 from codex_runtime import resolve_codex_executable
 
 
@@ -101,7 +101,7 @@ class AdapterSafetyTests(unittest.TestCase):
         self.assertNotIn("abc123", value)
 
 
-    def _run_adapter_with_jsonl(self, events, stderr_text="", sleep_after=20):
+    def _run_adapter_with_jsonl(self, events, stderr_text="", sleep_after=20, requested_tool="find_jobs"):
         lines = "\n".join(json.dumps(event) for event in events)
         if len(stderr_text) > 100_000 and stderr_text and len(set(stderr_text)) == 1:
             stderr_write = f"sys.stderr.write({stderr_text[0]!r} * {len(stderr_text)}); sys.stderr.flush()"
@@ -124,14 +124,14 @@ class AdapterSafetyTests(unittest.TestCase):
             )
         with patch("mcp_adapter.subprocess.Popen", side_effect=popen):
             adapter = CodexMCPAdapter(executable="codex", timeout=4, min_interval=0)
-            return adapter.call("find_jobs", {"action": "search", "org_uid": "verified-org", "params": {}})
+            return adapter.call(requested_tool, {"action": "search", "org_uid": "verified-org", "params": {}})
 
     def test_completed_codex_apps_upwork_call_returns_structured_content_without_turn_completed(self):
         result = self._run_adapter_with_jsonl([{
             "type": "item.completed",
             "item": {
                 "id": "call-1", "type": "mcp_tool_call",
-                "server": "codex_apps", "tool": "upwork",
+                "server": "codex_apps", "tool": "upwork.upwork__find_jobs",
                 "result": {"structured_content": {"jobs": [{"id": "real-123"}]}},
             },
         }])
@@ -205,7 +205,7 @@ class AdapterSafetyTests(unittest.TestCase):
                      "result": {"content": "not accepted"}},
         }])
         self.assertFalse(result.ok)
-        self.assertIn("codex_apps/upwork", result.error)
+        self.assertIn("requested read-only Upwork tool", result.error)
 
     def test_mcp_tool_mismatch_is_rejected(self):
         result = self._run_adapter_with_jsonl([{
@@ -238,6 +238,58 @@ class AdapterSafetyTests(unittest.TestCase):
         }], stderr_text="x" * 1_000_000)
         self.assertTrue(result.ok, result.error)
         self.assertEqual(result.text, "ok")
+
+
+    def test_direct_upwork_server_accepts_real_list_accounts_event_and_null_structured_content(self):
+        payload = json.dumps({"accounts": [{"role": "TALENT"}]})
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {"id": "direct-list", "type": "mcp_tool_call",
+                     "server": "upwork", "tool": "upwork__list_accounts",
+                     "result": {"content": [{"type": "text", "text": payload}],
+                                "structured_content": None},
+                     "status": "completed"},
+        }], requested_tool="list_accounts")
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(json.loads(result.text), {"accounts": [{"role": "TALENT"}]})
+
+    def test_direct_upwork_server_accepts_find_jobs_tool(self):
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {"id": "direct-search", "type": "mcp_tool_call",
+                     "server": "upwork", "tool": "upwork__find_jobs",
+                     "result": {"content": [{"type": "text", "text": "{\"jobs\":[]}"}],
+                                "structured_content": None},
+                     "status": "completed"},
+        }])
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(json.loads(result.text), {"jobs": []})
+
+    def test_direct_upwork_server_accepts_get_job_details_tool(self):
+        result = self._run_adapter_with_jsonl([{
+            "type": "item.completed",
+            "item": {"id": "direct-details", "type": "mcp_tool_call",
+                     "server": "upwork", "tool": "upwork__get_job_details",
+                     "result": {"content": [{"type": "text", "text": "{\"description\":\"full\"}"}],
+                                "structured_content": None},
+                     "status": "completed"},
+        }], requested_tool="get_job_details")
+        self.assertTrue(result.ok, result.error)
+        self.assertEqual(json.loads(result.text), {"description": "full"})
+
+    def test_upwork_server_accepts_bare_requested_tool_name(self):
+        self.assertTrue(_matches_upwork_tool("upwork", "find_jobs", "find_jobs"))
+
+    def test_upwork_server_accepts_namespaced_tool_name(self):
+        self.assertTrue(_matches_upwork_tool("upwork", "upwork.upwork__find_jobs", "find_jobs"))
+
+    def test_codex_apps_server_accepts_both_documented_tool_name_shapes(self):
+        self.assertTrue(_matches_upwork_tool("codex_apps", "upwork__find_jobs", "find_jobs"))
+        self.assertTrue(_matches_upwork_tool("codex_apps", "upwork.upwork__find_jobs", "find_jobs"))
+
+    def test_get_job_details_is_allowlisted_but_write_tools_are_not(self):
+        self.assertIn("get_job_details", READ_ONLY_TOOLS)
+        self.assertNotIn("send_message", READ_ONLY_TOOLS)
 
     def test_missing_codex_is_reported(self):
         adapter = CodexMCPAdapter(executable=None)
