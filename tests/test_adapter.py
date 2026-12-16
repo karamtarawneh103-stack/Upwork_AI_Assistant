@@ -144,7 +144,7 @@ class AdapterSafetyTests(unittest.TestCase):
             "type": "item.completed",
             "item": {
                 "id": "call-camel", "type": "mcp_tool_call",
-                "server": "codex_apps", "tool": "upwork",
+                "server": "codex_apps", "tool": "upwork.upwork__find_jobs",
                 "result": {"structuredContent": {"jobs": [{"id": "camel-123"}]}},
             },
         }])
@@ -156,7 +156,7 @@ class AdapterSafetyTests(unittest.TestCase):
             "type": "item.completed",
             "item": {
                 "id": "call-fallback-null", "type": "mcp_tool_call",
-                "server": "codex_apps", "tool": "upwork",
+                "server": "codex_apps", "tool": "upwork.upwork__find_jobs",
                 "result": {"structured_content": None, "content": [{"type": "text", "text": "{\"fallback\":true}"}]},
             },
         }])
@@ -168,7 +168,7 @@ class AdapterSafetyTests(unittest.TestCase):
             "type": "item.completed",
             "item": {
                 "id": "call-fallback-empty", "type": "mcp_tool_call",
-                "server": "codex_apps", "tool": "upwork",
+                "server": "codex_apps", "tool": "upwork.upwork__find_jobs",
                 "result": {"structuredContent": {}, "content": "usable content"},
             },
         }])
@@ -190,7 +190,7 @@ class AdapterSafetyTests(unittest.TestCase):
             "type": "item.completed",
             "item": {
                 "id": "call-2", "type": "mcp_tool_call",
-                "server": "codex_apps", "tool": "upwork",
+                "server": "codex_apps", "tool": "upwork.upwork__find_jobs",
                 "result": {"content": [{"type": "text", "text": "{\"ok\":true}"}]},
             },
         }])
@@ -215,16 +215,16 @@ class AdapterSafetyTests(unittest.TestCase):
                      "result": {"content": "not accepted"}},
         }])
         self.assertFalse(result.ok)
-        self.assertIn("codex_apps/upwork", result.error)
+        self.assertIn("requested read-only Upwork tool", result.error)
 
     def test_multiple_mcp_invocations_are_rejected_before_result(self):
         result = self._run_adapter_with_jsonl([
             {"type": "item.started", "item": {"id": "call-a", "type": "mcp_tool_call",
-             "server": "codex_apps", "tool": "upwork"}},
+             "server": "codex_apps", "tool": "upwork.upwork__find_jobs"}},
             {"type": "item.started", "item": {"id": "call-b", "type": "mcp_tool_call",
-             "server": "codex_apps", "tool": "upwork"}},
+             "server": "codex_apps", "tool": "upwork.upwork__find_jobs"}},
             {"type": "item.completed", "item": {"id": "call-a", "type": "mcp_tool_call",
-             "server": "codex_apps", "tool": "upwork", "result": {"content": "duplicate"}}},
+             "server": "codex_apps", "tool": "upwork.upwork__find_jobs", "result": {"content": "duplicate"}}},
         ])
         self.assertFalse(result.ok)
         self.assertIn("more than one MCP tool call", result.error)
@@ -233,7 +233,7 @@ class AdapterSafetyTests(unittest.TestCase):
         result = self._run_adapter_with_jsonl([{
             "type": "item.completed",
             "item": {"id": "call-5", "type": "mcp_tool_call",
-                     "server": "codex_apps", "tool": "upwork",
+                     "server": "codex_apps", "tool": "upwork.upwork__find_jobs",
                      "result": {"content": "ok"}},
         }], stderr_text="x" * 1_000_000)
         self.assertTrue(result.ok, result.error)
